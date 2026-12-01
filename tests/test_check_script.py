@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 CHECK_SCRIPT_PATH = Path(__file__).parents[1] / "bin" / "check.ps1"
+TEST_SCRIPT_PATH = Path(__file__).parents[1] / "bin" / "test.ps1"
 
 
 def _prepare_ci_style_project(tmp_path: Path) -> tuple[Path, Path]:
@@ -15,7 +16,9 @@ def _prepare_ci_style_project(tmp_path: Path) -> tuple[Path, Path]:
     fake_python_path.mkdir()
     check_script_path = scripts_path / "check.ps1"
     check_script_path.write_text(CHECK_SCRIPT_PATH.read_text(encoding="utf-8"), encoding="utf-8")
-    (scripts_path / "test.ps1").write_text("exit 0", encoding="utf-8")
+    (scripts_path / "test.ps1").write_text(
+        TEST_SCRIPT_PATH.read_text(encoding="utf-8"), encoding="utf-8"
+    )
     (fake_python_path / "python.cmd").write_text("@echo off\r\nexit /b 0", encoding="utf-8")
     return check_script_path, fake_python_path
 
