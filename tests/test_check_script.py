@@ -1,4 +1,4 @@
-"""Regression tests for the portable project verification script."""
+"""Testes de regressão para o script portátil de verificação do projeto."""
 
 import os
 import subprocess
@@ -24,7 +24,7 @@ def _prepare_ci_style_project(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def test_check_script_uses_path_python_without_virtual_environment(tmp_path: Path) -> None:
-    """Runs checks in CI-style directories that do not contain ``.venv``."""
+    """Executa as verificações em diretórios de CI sem ``.venv``."""
     check_script_path, fake_python_path = _prepare_ci_style_project(tmp_path)
     environment = os.environ | {"PATH": f"{fake_python_path}{os.pathsep}{os.environ['PATH']}"}
     result = subprocess.run(
