@@ -45,6 +45,7 @@ show_missing = true
 python_version = "3.13"
 strict = true
 files = ["src", "tests"]
+mypy_path = "stubs"
 
 [tool.pytest.ini_options]
 addopts = "-q"
