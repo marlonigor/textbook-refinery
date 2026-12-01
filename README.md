@@ -15,10 +15,20 @@ Pré-requisito: Python 3.13 no Windows.
 
 Na janela, selecione o PDF do livro. O Adaptbook criará `trabalho/<nome-do-livro>/`, com `config.yaml`, `manifesto.json` e as pastas das próximas etapas.
 
+Em seguida, escolha **Gerar mapa de páginas**. O resultado fica em
+`02_mapa/mapa_paginas.json`, com texto posicionado, origem do texto e marcações
+iniciais de unidades, atividades, transcrições e gabaritos. O PDF original não
+é modificado.
+
+Para páginas escaneadas, instale o Tesseract OCR 5.4.0 para Windows e os dados
+de idioma `deu`, `eng`, `fra`, `ita`, `por` e `spa`. O OCR roda localmente; o
+PDF não é enviado à internet. Consulte a [instalação oficial do Tesseract](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md).
+
 ## Também pela linha de comando
 
 ```powershell
 .\.venv\Scripts\adaptbook.exe init "C:\Livros\espanhol-a2.pdf"
+.\.venv\Scripts\adaptbook.exe map "C:\Livros\trabalho\espanhol-a2"
 ```
 
 ## Verificação do projeto
@@ -40,5 +50,8 @@ Se a janela não abrir, confirme a instalação do Tkinter com:
 ```powershell
 .\.venv\Scripts\python.exe -m tkinter
 ```
+
+Se o mapa informar que o Tesseract não está disponível, confirme que o
+executável está no `PATH` e que os seis dados de idioma estão instalados.
 
 Consulte [a documentação de desenvolvimento](docs/contributing.md) para preparar o ambiente e contribuir.

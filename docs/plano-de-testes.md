@@ -17,3 +17,11 @@
 ## Marco 1 — fatia inicial
 
 Os testes confirmam que um PDF com caminho contendo espaços cria `config.yaml` e `manifesto.json`, que a entrada não é modificada, que destino existente é recusado sem sobrescrita e que a interface apresenta sucesso ou erro adequadamente.
+
+## Marco 2 — mapa de páginas
+
+Os testes sintéticos confirmam a extração de palavras e coordenadas da camada
+nativa, o fallback de OCR por TSV, a conversão de pixels para pontos PDF e a
+classificação inicial de unidades, atividades, transcrições e gabaritos. Os
+testes de integração confirmam o comando `adaptbook map`, e a interface mostra
+o progresso por página e a conclusão da etapa.
