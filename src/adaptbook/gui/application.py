@@ -2,10 +2,13 @@
 
 import subprocess
 import tkinter as tk
+from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Protocol
 
+from adaptbook.page_map.extraction import PageMapExtractionError
+from adaptbook.page_map.generation import PageMapGenerator, PageMapProgressReporter
 from adaptbook.workspace import BookWorkspace, BookWorkspaceInitializer, WorkspaceValidationError
 
 
@@ -46,6 +49,32 @@ class WorkspaceOpener(Protocol):
 
         Exemplo: ``opener.open_workspace(Path("trabalho/livro"))``.
         """
+
+
+class PageMapCreator(Protocol):
+    """Define a geração de mapa para isolar a regra de negócio da tela.
+
+    Exemplo: ``creator.generate(workspace, report_progress)``.
+    """
+
+    def generate(
+        self, workspace: BookWorkspace, progress: PageMapProgressReporter | None = None
+    ) -> Path:
+        """Gera o artefato estruturado e informa o progresso por página."""
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopApplicationDependencies:
+    """Agrupa as integrações injetadas na janela principal.
+
+    Exemplo: ``DesktopApplicationDependencies(initializer, selector, notifier, opener, mapper)``.
+    """
+
+    initializer: BookWorkspaceInitializer
+    selector: PdfPathSelector
+    notifier: UserNotifier
+    opener: WorkspaceOpener
+    page_map_creator: PageMapCreator
 
 
 class TkPdfPathSelector:
@@ -112,20 +141,19 @@ class AdaptbookDesktopApplication:
     def __init__(
         self,
         root: tk.Tk,
-        initializer: BookWorkspaceInitializer,
-        selector: PdfPathSelector,
-        notifier: UserNotifier,
-        opener: WorkspaceOpener,
+        dependencies: DesktopApplicationDependencies,
     ) -> None:
         self._root = root
-        self._initializer = initializer
-        self._selector = selector
-        self._notifier = notifier
-        self._opener = opener
+        self._initializer = dependencies.initializer
+        self._selector = dependencies.selector
+        self._notifier = dependencies.notifier
+        self._opener = dependencies.opener
+        self._page_map_creator = dependencies.page_map_creator
         self._status = tk.StringVar(value="Selecione um PDF para começar.")
         self._step_message = tk.StringVar(value="Etapa 1 de 5: selecione o livro.")
         self._workspace = tk.StringVar(value="Nenhuma área de trabalho criada.")
         self._workspace_path: Path | None = None
+        self._book_workspace: BookWorkspace | None = None
         self._step_labels: list[ttk.Label] = []
         self._configure_window()
         self._build_layout()
@@ -264,28 +292,45 @@ class AdaptbookDesktopApplication:
         )
 
     def _build_workspace_actions(self, panel: ttk.Frame) -> None:
+        self._build_pdf_selector(panel)
+        self._build_map_generator(panel)
+        self._build_workspace_opener(panel)
+
+    def _build_pdf_selector(self, panel: ttk.Frame) -> None:
         self._select_pdf_button = ttk.Button(
             panel, text="Selecionar PDF do livro", style="Primary.TButton", command=self.select_pdf
         )
         self._select_pdf_button.grid(row=2, sticky="w")
+
+    def _build_map_generator(self, panel: ttk.Frame) -> None:
+        self._generate_map_button = ttk.Button(
+            panel,
+            text="Gerar mapa de páginas",
+            style="Primary.TButton",
+            command=self.generate_page_map,
+        )
+        self._generate_map_button.grid(row=3, sticky="w", pady=(16, 0))
+        self._generate_map_button.grid_remove()
+
+    def _build_workspace_opener(self, panel: ttk.Frame) -> None:
         self._open_workspace_button = ttk.Button(
             panel,
             text="Abrir área de trabalho",
             style="Secondary.TButton",
             command=self.open_workspace,
         )
-        self._open_workspace_button.grid(row=3, sticky="w", pady=(16, 0))
+        self._open_workspace_button.grid(row=4, sticky="w", pady=(16, 0))
         self._open_workspace_button.grid_remove()
 
     def _build_workspace_feedback(self, panel: ttk.Frame) -> None:
         ttk.Label(panel, textvariable=self._step_message, style="Muted.TLabel").grid(
-            row=4, sticky="w", pady=(28, 8)
+            row=6, sticky="w", pady=(28, 8)
         )
         ttk.Label(panel, textvariable=self._status, style="Body.TLabel", wraplength=500).grid(
-            row=5, sticky="w", pady=(0, 8)
+            row=7, sticky="w", pady=(0, 8)
         )
         ttk.Label(panel, textvariable=self._workspace, style="Muted.TLabel", wraplength=500).grid(
-            row=6, sticky="w"
+            row=8, sticky="w"
         )
 
     def select_pdf(self) -> None:
@@ -312,6 +357,18 @@ class AdaptbookDesktopApplication:
         except OSError as error:
             self._notifier.show_error("Adaptbook", str(error))
 
+    def generate_page_map(self) -> None:
+        """Gera o mapa do livro criado nesta sessão da aplicação.
+
+        Exemplo: ``application.generate_page_map()``.
+        """
+
+        if self._book_workspace is None:
+            return
+        self._prepare_page_map_generation()
+        self._root.update_idletasks()
+        self._create_page_map()
+
     def _initialize_workspace(self, source_pdf: Path) -> None:
         try:
             workspace = self._initializer.initialize(source_pdf)
@@ -325,9 +382,11 @@ class AdaptbookDesktopApplication:
         self._notifier.show_error("Adaptbook", str(error))
 
     def _show_workspace_success(self, workspace: BookWorkspace) -> None:
+        self._book_workspace = workspace
         self._workspace_path = workspace.root
         self._mark_book_step_completed()
         self._select_pdf_button.state(["disabled"])
+        self._generate_map_button.grid()
         self._open_workspace_button.grid()
         self._step_message.set("Etapa 1 de 5 concluída: Livro.")
         self._status.set(
@@ -338,6 +397,42 @@ class AdaptbookDesktopApplication:
     def _mark_book_step_completed(self) -> None:
         self._step_labels[0].configure(text="1. Livro — concluído", style="CompletedStep.TLabel")
 
+    def _prepare_page_map_generation(self) -> None:
+        self._generate_map_button.state(["disabled"])
+        self._step_message.set("Etapa 2 de 5: mapeando páginas.")
+        self._status.set("Gerando mapa de páginas. O progresso aparecerá a cada página concluída.")
+
+    def _create_page_map(self) -> None:
+        workspace = self._book_workspace
+        if workspace is None:
+            return
+        try:
+            output_path = self._page_map_creator.generate(
+                workspace, self._report_page_mapping_progress
+            )
+        except PageMapExtractionError as error:
+            self._show_page_map_error(error)
+            return
+        self._show_page_map_success(output_path)
+
+    def _report_page_mapping_progress(self, current_page: int, total_pages: int) -> None:
+        self._step_message.set(f"Etapa 2 de 5: mapeando página {current_page} de {total_pages}.")
+        self._status.set("O PDF continua intacto; registrando texto e classificações localmente.")
+        self._root.update_idletasks()
+
+    def _show_page_map_error(self, error: PageMapExtractionError) -> None:
+        self._generate_map_button.state(["!disabled"])
+        self._status.set("Não foi possível gerar o mapa de páginas.")
+        self._notifier.show_error("Adaptbook", str(error))
+
+    def _show_page_map_success(self, output_path: Path) -> None:
+        self._step_labels[1].configure(text="2. Mapa — concluído", style="CompletedStep.TLabel")
+        self._step_message.set("Etapa 2 de 5 concluída: Mapa.")
+        self._status.set(
+            "Mapa de páginas criado. A próxima etapa será auditar as dependências do livro."
+        )
+        self._workspace.set(str(output_path))
+
 
 def run_desktop_application() -> None:
     """Abre a interface gráfica com as dependências reais de produção.
@@ -346,11 +441,12 @@ def run_desktop_application() -> None:
     """
 
     root = tk.Tk()
-    application = AdaptbookDesktopApplication(
-        root,
-        BookWorkspaceInitializer(),
-        TkPdfPathSelector(),
-        TkUserNotifier(root),
-        ExplorerWorkspaceOpener(),
+    dependencies = DesktopApplicationDependencies(
+        initializer=BookWorkspaceInitializer(),
+        selector=TkPdfPathSelector(),
+        notifier=TkUserNotifier(root),
+        opener=ExplorerWorkspaceOpener(),
+        page_map_creator=PageMapGenerator(),
     )
+    application = AdaptbookDesktopApplication(root, dependencies)
     application.run()
