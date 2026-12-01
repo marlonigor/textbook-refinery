@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from adaptbook.configuration import AdaptbookConfiguration, create_initial_configuration
+from adaptbook.file_storage import write_text_atomically
 
 Clock = Callable[[], datetime]
 
@@ -32,6 +33,7 @@ class BookWorkspace:
     root: Path
     configuration_path: Path
     manifest_path: Path
+    source_pdf_path: Path
 
 
 class BookWorkspaceInitializer:
@@ -53,10 +55,25 @@ class BookWorkspaceInitializer:
         workspace_root = _workspace_root(normalized_source)
         _assert_workspace_is_new(workspace_root)
         _create_workspace_directories(workspace_root)
-        workspace = _workspace_paths(workspace_root)
+        workspace = _workspace_paths(workspace_root, normalized_source)
         _write_configuration(workspace.configuration_path, normalized_source)
         _write_manifest(workspace.manifest_path, normalized_source, self._clock())
         return workspace
+
+
+class BookWorkspaceLoader:
+    """Recupera uma área existente para executar etapas posteriores.
+
+    Exemplo: ``BookWorkspaceLoader().load(Path("trabalho/livro"))``.
+    """
+
+    def load(self, workspace_root: Path) -> BookWorkspace:
+        """Valida os arquivos iniciais e recupera o PDF de origem registrado."""
+
+        normalized_root = workspace_root.expanduser().resolve()
+        _assert_workspace_files(normalized_root)
+        source_pdf = _manifest_source(normalized_root / "manifesto.json")
+        return _workspace_paths(normalized_root, _validate_source_pdf(source_pdf))
 
 
 def _current_time() -> datetime:
@@ -72,6 +89,35 @@ def _validate_source_pdf(source_pdf: Path) -> Path:
             f"Arquivo inválido: recebido {source_pdf}; esperado um PDF existente."
         )
     return normalized_source
+
+
+def _assert_workspace_files(workspace_root: Path) -> None:
+    expected_paths = (
+        workspace_root,
+        workspace_root / "config.yaml",
+        workspace_root / "manifesto.json",
+    )
+    if all(path.exists() for path in expected_paths):
+        return
+    raise WorkspaceValidationError(
+        f"Área de trabalho inválida: recebido {workspace_root}; "
+        "esperado config.yaml e manifesto.json."
+    )
+
+
+def _manifest_source(manifest_path: Path) -> Path:
+    try:
+        contents = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise WorkspaceValidationError(
+            f"Manifesto inválido: recebido {manifest_path}; esperado JSON válido."
+        ) from error
+    source_value = contents.get("arquivo_origem") if isinstance(contents, dict) else None
+    if isinstance(source_value, str):
+        return Path(source_value)
+    raise WorkspaceValidationError(
+        f"Manifesto inválido: recebido {manifest_path}; esperado campo arquivo_origem em texto."
+    )
 
 
 def _workspace_root(source_pdf: Path) -> Path:
@@ -100,11 +146,12 @@ def _workspace_directories() -> tuple[Path, ...]:
     return (Path("."), *(Path(name) for name in ("01_ingestao", "02_mapa", "logs")))
 
 
-def _workspace_paths(workspace_root: Path) -> BookWorkspace:
+def _workspace_paths(workspace_root: Path, source_pdf: Path) -> BookWorkspace:
     return BookWorkspace(
         root=workspace_root,
         configuration_path=workspace_root / "config.yaml",
         manifest_path=workspace_root / "manifesto.json",
+        source_pdf_path=source_pdf,
     )
 
 
@@ -117,12 +164,12 @@ def _write_yaml_atomically(path: Path, configuration: AdaptbookConfiguration) ->
     contents = yaml.safe_dump(
         configuration.model_dump(by_alias=True), allow_unicode=True, sort_keys=False
     )
-    _write_text_atomically(path, contents)
+    write_text_atomically(path, contents)
 
 
 def _write_manifest(path: Path, source_pdf: Path, created_at: datetime) -> None:
     manifest = _manifest_contents(source_pdf, created_at)
-    _write_text_atomically(path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    write_text_atomically(path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
 def _manifest_contents(source_pdf: Path, created_at: datetime) -> dict[str, str | int]:
@@ -132,9 +179,3 @@ def _manifest_contents(source_pdf: Path, created_at: datetime) -> dict[str, str 
         "criado_em": created_at.isoformat(),
         "status_execucao": "inicializado",
     }
-
-
-def _write_text_atomically(path: Path, contents: str) -> None:
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    temporary_path.write_text(contents, encoding="utf-8")
-    temporary_path.replace(path)
