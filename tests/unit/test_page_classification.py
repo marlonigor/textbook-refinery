@@ -1,0 +1,85 @@
+"""Casos de classificação por idioma, incluindo frases que não devem gerar marcação."""
+
+import pytest
+
+from adaptbook.page_map.classification import classify_page
+from adaptbook.page_map.models import MarkerType, PositionedWord
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "label"),
+    [
+        ("Unit 3", MarkerType.UNIT, "Unit 3"),
+        ("Unidade 2", MarkerType.UNIT, "Unidade 2"),
+        ("Unidad IV", MarkerType.UNIT, "Unidad Iv"),
+        ("Unité 5", MarkerType.UNIT, "Unite 5"),
+        ("Unità 1", MarkerType.UNIT, "Unita 1"),
+        ("Lektion 7", MarkerType.UNIT, "Lektion 7"),
+        ("Lección 9", MarkerType.UNIT, "Leccion 9"),
+        ("Activity 4b", MarkerType.ACTIVITY, "Activity 4B"),
+        ("Atividade 1", MarkerType.ACTIVITY, "Atividade 1"),
+        ("Exercício 2", MarkerType.ACTIVITY, "Exercicio 2"),
+        ("Ejercicio 3", MarkerType.ACTIVITY, "Ejercicio 3"),
+        ("Actividad 6", MarkerType.ACTIVITY, "Actividad 6"),
+        ("Activité 1", MarkerType.ACTIVITY, "Activite 1"),
+        ("Exercice 8", MarkerType.ACTIVITY, "Exercice 8"),
+        ("Attività 4", MarkerType.ACTIVITY, "Attivita 4"),
+        ("Esercizio 2", MarkerType.ACTIVITY, "Esercizio 2"),
+        ("Übung 5", MarkerType.ACTIVITY, "Ubung 5"),
+        ("Aufgabe 3", MarkerType.ACTIVITY, "Aufgabe 3"),
+        ("Audioscripts", MarkerType.TRANSCRIPT, "Audioscripts"),
+        ("Transcrição da faixa", MarkerType.TRANSCRIPT, "Transcricao"),
+        ("Transkription", MarkerType.TRANSCRIPT, "Transkription"),
+        ("Answer key", MarkerType.ANSWER_KEY, "Answer Key"),
+        ("Gabarito", MarkerType.ANSWER_KEY, "Gabarito"),
+        ("Solucionario", MarkerType.ANSWER_KEY, "Solucionario"),
+        ("Corrigés", MarkerType.ANSWER_KEY, "Corriges"),
+        ("Soluzioni", MarkerType.ANSWER_KEY, "Soluzioni"),
+        ("Lösungen", MarkerType.ANSWER_KEY, "Losungen"),
+    ],
+)
+def test_finds_markers_in_every_mvp_language(text: str, kind: MarkerType, label: str) -> None:
+    """Cobre os seis idiomas do MVP com rótulos normalizados."""
+
+    markers = classify_page(_words(text))
+
+    assert [(marker.kind, marker.label) for marker in markers] == [(kind, label)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Each unit includes a review",
+        "This activity contains vocabulary",
+        "La actividad consiste en leer",
+        "Corrige las frases con el verbo",
+        "Check the module index",
+    ],
+)
+def test_ignores_common_words_without_number(text: str) -> None:
+    """Evita ler a primeira letra da palavra seguinte como número romano."""
+
+    assert classify_page(_words(text)) == ()
+
+
+def test_ignores_answer_key_terms_outside_page_heading() -> None:
+    """Termos de gabarito no meio de um enunciado não marcam a página."""
+
+    body = " ".join(f"palavra{index}" for index in range(20))
+
+    assert classify_page(_words(f"{body} Check your solutions with a partner")) == ()
+
+
+def test_finds_answer_key_heading_at_page_top() -> None:
+    """O título no topo da página continua marcando o gabarito."""
+
+    markers = classify_page(_words("Solutions Unit 1 Exercise 1 a b c"))
+
+    assert MarkerType.ANSWER_KEY in {marker.kind for marker in markers}
+
+
+def _words(text: str) -> tuple[PositionedWord, ...]:
+    return tuple(
+        PositionedWord(token, index, 0, index + 1, 1, None)
+        for index, token in enumerate(text.split())
+    )
