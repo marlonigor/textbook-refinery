@@ -106,6 +106,56 @@ class MappedPage:
 
 
 @dataclass(frozen=True, slots=True)
+class SegmentBoundary:
+    """Marca um ponto do livro pela página e pela coordenada vertical em pontos PDF.
+
+    Exemplo: ``SegmentBoundary(3, 120.0)``.
+    """
+
+    page_number: int
+    y: float
+
+    def as_mapping(self) -> dict[str, int | float]:
+        """Converte o limite para o formato persistido no JSON.
+
+        Exemplo: ``boundary.as_mapping()["pagina"]``.
+        """
+
+        return {"pagina": self.page_number, "y": self.y}
+
+
+@dataclass(frozen=True, slots=True)
+class BookSegment:
+    """Representa uma unidade ou atividade que pode atravessar várias páginas.
+
+    O fim é exclusivo: coincide com o início do próximo título do mesmo nível
+    ou superior, ou com o pé da última página do livro.
+
+    Exemplo: ``BookSegment(MarkerType.UNIT, "Unit 1", None, start, end)``.
+    """
+
+    kind: MarkerType
+    label: str
+    unit_label: str | None
+    start: SegmentBoundary
+    end: SegmentBoundary
+
+    def as_mapping(self) -> dict[str, object]:
+        """Converte o segmento para o formato persistido no JSON.
+
+        Exemplo: ``segment.as_mapping()["inicio"]``.
+        """
+
+        return {
+            "tipo": self.kind.value,
+            "rotulo": self.label,
+            "unidade": self.unit_label,
+            "inicio": self.start.as_mapping(),
+            "fim": self.end.as_mapping(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PageMapDocument:
     """Representa o artefato completo de mapeamento de um livro.
 
