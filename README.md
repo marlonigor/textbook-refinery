@@ -20,6 +20,13 @@ Em seguida, escolha **Gerar mapa de páginas**. O resultado fica em
 iniciais de unidades, atividades, transcrições e gabaritos. O PDF original não
 é modificado.
 
+O mapa também lista em `segmentos` onde cada unidade e cada atividade começa e
+termina (página e posição vertical), mesmo quando atravessam várias páginas. Um
+título só conta quando abre a linha, como "Unidad 2" ou "Exercise 4", e é
+grande o bastante em relação ao texto comum. Se o seu livro usa títulos menores
+ou maiores, ajuste `razao_titulo_unidade` e `razao_titulo_atividade` na seção
+`segmentacao` do `config.yaml` e gere o mapa de novo.
+
 Para páginas escaneadas, instale o Tesseract OCR 5.4.0 para Windows e os dados
 de idioma `deu`, `eng`, `fra`, `ita`, `por` e `spa`. O OCR roda localmente; o
 PDF não é enviado à internet. Consulte a [instalação oficial do Tesseract](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md).

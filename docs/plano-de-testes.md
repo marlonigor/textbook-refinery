@@ -25,3 +25,13 @@ nativa, o fallback de OCR por TSV, a conversão de pixels para pontos PDF e a
 classificação inicial de unidades, atividades, transcrições e gabaritos. Os
 testes de integração confirmam o comando `adaptbook map`, e a interface mostra
 o progresso por página e a conclusão da etapa.
+
+## Marco 3 — segmentação de unidades e atividades
+
+Os testes sintéticos confirmam que palavras viram linhas e colunas distantes se
+separam, que unidades e atividades terminam no próximo título de mesmo nível ou
+superior e que menções no meio da frase, cabeçalhos corridos pequenos e títulos
+repetidos não criam segmentos. Os testes do gerador confirmam o esquema versão 2,
+a leitura dos limiares em `config.yaml` e o erro acionável para valor inválido.
+Os limiares padrão ainda não foram calibrados com livros reais; isso depende do
+conjunto golden.

@@ -159,23 +159,28 @@ class BookSegment:
 class PageMapDocument:
     """Representa o artefato completo de mapeamento de um livro.
 
-    Exemplo: ``PageMapDocument("livro.pdf", ())``.
+    Exemplo: ``PageMapDocument("livro.pdf", (), ())``.
     """
 
     source_file_name: str
     pages: tuple[MappedPage, ...]
+    segments: tuple[BookSegment, ...]
 
     def as_mapping(self) -> dict[str, object]:
         """Converte o documento para o contrato JSON versionado.
+
+        A versão 2 acrescenta ``segmentos`` no nível do livro e mantém as
+        marcações por página da versão 1 para compatibilidade.
 
         Exemplo: ``document.as_mapping()["resumo"]``.
         """
 
         return {
-            "versao_esquema": 1,
+            "versao_esquema": 2,
             "arquivo_origem": self.source_file_name,
             "paginas": [page.as_mapping() for page in self.pages],
-            "resumo": marker_summary(self.pages),
+            "segmentos": [segment.as_mapping() for segment in self.segments],
+            "resumo": marker_summary(self.pages) | segment_summary(self.segments),
         }
 
 
@@ -190,6 +195,18 @@ def marker_summary(pages: tuple[MappedPage, ...]) -> dict[str, int]:
         "atividades": _count_markers(pages, MarkerType.ACTIVITY),
         "transcricoes": _count_markers(pages, MarkerType.TRANSCRIPT),
         "gabaritos": _count_markers(pages, MarkerType.ANSWER_KEY),
+    }
+
+
+def segment_summary(segments: tuple[BookSegment, ...]) -> dict[str, int]:
+    """Conta unidades e atividades segmentadas no nível do livro.
+
+    Exemplo: ``segment_summary(())``.
+    """
+
+    return {
+        "unidades_segmentadas": sum(segment.kind is MarkerType.UNIT for segment in segments),
+        "atividades_segmentadas": sum(segment.kind is MarkerType.ACTIVITY for segment in segments),
     }
 
 
