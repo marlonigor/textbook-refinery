@@ -1,5 +1,7 @@
 """Testes do comando de inicialização compartilhado com a interface gráfica."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 from pypdf import PageObject, PdfWriter
@@ -42,6 +44,31 @@ def test_creates_page_map_from_an_existing_workspace(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "Mapa de páginas criado" in result.stdout
     assert (workspace_path / "02_mapa" / "mapa_paginas.json").is_file()
+
+
+def test_reports_unreadable_pdf_when_mapping(tmp_path: Path) -> None:
+    """Mostra erro acionável em vez de traceback para PDF corrompido."""
+
+    source_pdf = tmp_path / "livro.pdf"
+    source_pdf.write_bytes(b"isto nao e um pdf")
+    CliRunner().invoke(app, ["init", str(source_pdf)])
+
+    result = CliRunner().invoke(app, ["map", str(tmp_path / "trabalho" / "livro")])
+
+    assert result.exit_code == 2
+    assert "PDF ilegível" in result.stderr
+
+
+def test_cli_does_not_load_desktop_interface() -> None:
+    """Mantém init e map disponíveis em máquinas sem Tkinter."""
+
+    probe = "import sys, adaptbook.cli; print('tkinter' in sys.modules)"
+
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, check=True, text=True
+    )
+
+    assert result.stdout.strip() == "False"
 
 
 def _text_pdf(tmp_path: Path) -> Path:

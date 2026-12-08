@@ -5,7 +5,6 @@ from typing import Annotated
 
 import typer
 
-from adaptbook.gui.application import run_desktop_application
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
 from adaptbook.workspace import (
@@ -44,7 +43,7 @@ def map(
     try:
         workspace = BookWorkspaceLoader().load(workspace_root)
         output_path = PageMapGenerator().generate(workspace, _report_mapping_progress)
-    except (PageMapExtractionError, WorkspaceValidationError) as error:
+    except (OSError, PageMapExtractionError, WorkspaceValidationError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=2) from error
     typer.echo(f"Mapa de páginas criado: {output_path}")
@@ -60,5 +59,8 @@ def gui() -> None:
 
     Exemplo: ``adaptbook gui``.
     """
+
+    # Importação tardia: init e map funcionam em máquinas sem Tkinter.
+    from adaptbook.gui.application import run_desktop_application
 
     run_desktop_application()

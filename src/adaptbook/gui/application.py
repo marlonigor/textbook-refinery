@@ -410,7 +410,7 @@ class AdaptbookDesktopApplication:
             output_path = self._page_map_creator.generate(
                 workspace, self._report_page_mapping_progress
             )
-        except PageMapExtractionError as error:
+        except (OSError, PageMapExtractionError) as error:
             self._show_page_map_error(error)
             return
         self._show_page_map_success(output_path)
@@ -420,7 +420,7 @@ class AdaptbookDesktopApplication:
         self._status.set("O PDF continua intacto; registrando texto e classificações localmente.")
         self._root.update_idletasks()
 
-    def _show_page_map_error(self, error: PageMapExtractionError) -> None:
+    def _show_page_map_error(self, error: OSError | PageMapExtractionError) -> None:
         self._generate_map_button.state(["!disabled"])
         self._status.set("Não foi possível gerar o mapa de páginas.")
         self._notifier.show_error("Adaptbook", str(error))

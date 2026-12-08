@@ -1,5 +1,6 @@
 """Testes dos adaptadores locais de extração nativa e OCR."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,57 @@ def test_uses_user_tessdata_directory_for_all_language_models(tmp_path: Path) ->
         "-c",
         "tessedit_create_tsv=1",
     )
+
+
+def test_reports_unreadable_pdf_as_extraction_error(tmp_path: Path) -> None:
+    """Converte falhas internas do pdfminer em mensagem acionável."""
+
+    source_pdf = tmp_path / "livro.pdf"
+    source_pdf.write_bytes(b"isto nao e um pdf")
+
+    with pytest.raises(PageMapExtractionError, match="PDF ilegível"):
+        PdfPlumberTextReader().read_pages(source_pdf)
+
+
+def test_reports_unreadable_pdf_during_ocr_rendering(tmp_path: Path) -> None:
+    """Trata falhas do PDFium antes de chamar o OCR."""
+
+    source_pdf = tmp_path / "livro.pdf"
+    source_pdf.write_bytes(b"isto nao e um pdf")
+    page = ExtractedPdfPage(1, 200.0, 300.0, ())
+
+    with pytest.raises(PageMapExtractionError, match="PDF ilegível"):
+        TesseractOcrTextReader(FakeOcrCommandExecutor()).read_words(source_pdf, page)
+
+
+def test_reports_ocr_timeout_as_extraction_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Impede que o limite de tempo do Tesseract derrube a aplicação."""
+
+    def expire(*_: object, **__: object) -> None:
+        raise subprocess.TimeoutExpired("tesseract", 60)
+
+    monkeypatch.setattr(subprocess, "run", expire)
+    command_executor = TesseractOcrCommandExecutor(executable="tesseract")
+
+    with pytest.raises(PageMapExtractionError, match="OCR excedeu o limite"):
+        command_executor.extract_tsv(tmp_path / "pagina.png", "eng")
+
+
+def test_reports_ocr_permission_failure_as_extraction_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Explica a falha quando o sistema impede a execução do binário."""
+
+    def deny(*_: object, **__: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(subprocess, "run", deny)
+    command_executor = TesseractOcrCommandExecutor(executable="tesseract")
+
+    with pytest.raises(PageMapExtractionError, match="OCR não iniciou"):
+        command_executor.extract_tsv(tmp_path / "pagina.png", "eng")
 
 
 def _text_pdf(tmp_path: Path) -> Path:
