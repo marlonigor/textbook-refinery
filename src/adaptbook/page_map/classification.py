@@ -5,16 +5,17 @@ import unicodedata
 
 from adaptbook.page_map.models import MarkerType, PageMarker, PositionedWord
 
+UNIT_KEYWORDS = r"(?:unit|unidade|unidad|unite|unita|lektion)"
+ACTIVITY_KEYWORDS = r"(?:activity|atividade|actividad|exercise|exercice|esercizio|aufgabe)"
+
 _PATTERNS: tuple[tuple[MarkerType, re.Pattern[str]], ...] = (
     (
         MarkerType.UNIT,
-        re.compile(r"\b(?:unit|unidade|unidad|unite|unita|lektion)\s*(?:\d+|[ivxlc]+)"),
+        re.compile(rf"\b{UNIT_KEYWORDS}\s*(?:\d+|[ivxlc]+)"),
     ),
     (
         MarkerType.ACTIVITY,
-        re.compile(
-            r"\b(?:activity|atividade|actividad|exercise|exercice|esercizio|aufgabe)\s*(?:\d+|[ivxlc]+)"
-        ),
+        re.compile(rf"\b{ACTIVITY_KEYWORDS}\s*(?:\d+|[ivxlc]+)"),
     ),
     (
         MarkerType.TRANSCRIPT,
@@ -44,9 +45,20 @@ def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
 
 
 def _normalized_text(words: tuple[PositionedWord, ...]) -> str:
-    text = " ".join(word.text for word in words).casefold()
+    return normalize_for_matching(" ".join(word.text for word in words))
+
+
+def normalize_for_matching(text: str) -> str:
+    """Remove acentos e caixa para comparar títulos em vários idiomas.
+
+    Exemplo: ``normalize_for_matching("Leçon 2") == "lecon 2"``.
+    """
+
+    folded_text = text.casefold()
     return "".join(
-        character for character in unicodedata.normalize("NFKD", text) if not _is_mark(character)
+        character
+        for character in unicodedata.normalize("NFKD", folded_text)
+        if not _is_mark(character)
     )
 
 
