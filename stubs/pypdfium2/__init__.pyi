@@ -1,5 +1,7 @@
 from pathlib import Path
 
+class PdfiumError(RuntimeError): ...
+
 class PdfImage:
     width: int
     height: int

@@ -78,10 +78,16 @@ class PdfPlumberTextReader:
     def read_pages(self, source_pdf: Path) -> tuple[ExtractedPdfPage, ...]:
         """Lê as páginas usando a biblioteca permissiva definida no ADR-0002."""
 
-        with pdfplumber.open(str(source_pdf)) as document:
-            return tuple(
-                _pdf_page(page, index) for index, page in enumerate(document.pages, start=1)
-            )
+        try:
+            with pdfplumber.open(str(source_pdf)) as document:
+                return tuple(
+                    _pdf_page(page, index) for index, page in enumerate(document.pages, start=1)
+                )
+        except PageMapExtractionError:
+            raise
+        except Exception as error:
+            # PDFs malformados disparam exceções variadas do pdfminer; a fronteira as unifica.
+            raise _unreadable_pdf_error(source_pdf, error) from error
 
 
 class TesseractOcrTextReader:
@@ -128,6 +134,10 @@ class TesseractOcrCommandExecutor:
             result = self._run_command(image_path, languages)
         except FileNotFoundError as error:
             raise _missing_tesseract_error(self._executable) from error
+        except subprocess.TimeoutExpired as error:
+            raise _ocr_timeout_error(image_path, self._timeout_seconds) from error
+        except OSError as error:
+            raise _ocr_launch_error(self._executable, error) from error
         _raise_for_ocr_failure(result, image_path)
         return result.stdout
 
@@ -229,10 +239,14 @@ def _rasterized_page(source_pdf: Path, page_number: int) -> _RasterizedPage:
 def _render_page_as_png(
     source_pdf: Path, page_number: int, image_path: Path
 ) -> tuple[float, float]:
-    document = pdfium.PdfDocument(str(source_pdf))
     try:
-        page = document[page_number - 1]
-        return _save_page_as_png(page, image_path)
+        document = pdfium.PdfDocument(str(source_pdf))
+    except pdfium.PdfiumError as error:
+        raise _unreadable_pdf_error(source_pdf, error) from error
+    try:
+        return _save_page_as_png(document[page_number - 1], image_path)
+    except (pdfium.PdfiumError, OSError) as error:
+        raise _unreadable_pdf_error(source_pdf, error) from error
     finally:
         document.close()
 
@@ -308,6 +322,30 @@ def _missing_tesseract_error(executable: str) -> PageMapExtractionError:
     message = (
         f"OCR indisponível: recebido executável {executable!r}; "
         "esperado Tesseract OCR 5.4.0 no PATH ou na instalação padrão do Windows."
+    )
+    return PageMapExtractionError(message)
+
+
+def _unreadable_pdf_error(source_pdf: Path, error: Exception) -> PageMapExtractionError:
+    message = (
+        f"PDF ilegível: recebido {source_pdf.name} ({type(error).__name__}); "
+        "esperado PDF íntegro e sem senha. Abra o arquivo em um leitor de PDF para conferir."
+    )
+    return PageMapExtractionError(message)
+
+
+def _ocr_timeout_error(image_path: Path, timeout_seconds: int) -> PageMapExtractionError:
+    message = (
+        f"OCR excedeu o limite para {image_path.name}: recebido mais de {timeout_seconds} s; "
+        "esperado término dentro do limite. Feche outros programas e tente de novo."
+    )
+    return PageMapExtractionError(message)
+
+
+def _ocr_launch_error(executable: str, error: OSError) -> PageMapExtractionError:
+    message = (
+        f"OCR não iniciou: recebido {executable!r} ({error.strerror or type(error).__name__}); "
+        "esperado executável do Tesseract com permissão de execução."
     )
     return PageMapExtractionError(message)
 

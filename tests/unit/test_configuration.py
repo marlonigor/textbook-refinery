@@ -1,0 +1,38 @@
+"""Testes da configuração persistida em cada área de trabalho."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from adaptbook.configuration import AdaptbookConfiguration, create_initial_configuration
+from adaptbook.workspace import BookWorkspaceInitializer
+
+
+def test_reads_back_configuration_written_by_workspace(tmp_path: Path) -> None:
+    """Garante que o YAML em português volta ao modelo sem perda."""
+
+    source_pdf = tmp_path / "livro.pdf"
+    source_pdf.write_bytes(b"%PDF-1.4")
+    workspace = BookWorkspaceInitializer(clock=_fixed_clock).initialize(source_pdf)
+
+    contents = yaml.safe_load(workspace.configuration_path.read_text(encoding="utf-8"))
+    configuration = AdaptbookConfiguration.model_validate(contents)
+
+    assert configuration == create_initial_configuration(source_pdf)
+    assert configuration.book.file_name == "livro.pdf"
+
+
+def test_rejects_unknown_configuration_key() -> None:
+    """Evita que um erro de digitação no YAML seja ignorado em silêncio."""
+
+    contents = {"livro": {"arquivo": "livro.pdf", "nivl": "B1"}}
+
+    with pytest.raises(ValidationError, match="nivl"):
+        AdaptbookConfiguration.model_validate(contents)
+
+
+def _fixed_clock() -> datetime:
+    return datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
