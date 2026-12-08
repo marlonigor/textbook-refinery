@@ -41,6 +41,32 @@ class ModelSettings(BaseModel):
     simultaneous_requests: int = Field(default=4, serialization_alias="simultaneas")
 
 
+class SegmentationSettings(BaseModel):
+    """Guarda os limiares que separam títulos do corpo do texto.
+
+    As razões comparam a altura da linha com a mediana das linhas do livro. Os
+    valores padrão foram calibrados apenas com páginas sintéticas e ficam no
+    ``config.yaml`` para ajuste com livros reais.
+
+    Exemplo: ``SegmentationSettings(unit_heading_ratio=1.5)``.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    unit_heading_ratio: float = Field(
+        default=1.3,
+        gt=0,
+        validation_alias="razao_titulo_unidade",
+        serialization_alias="razao_titulo_unidade",
+    )
+    activity_heading_ratio: float = Field(
+        default=0.9,
+        gt=0,
+        validation_alias="razao_titulo_atividade",
+        serialization_alias="razao_titulo_atividade",
+    )
+
+
 class AdaptbookConfiguration(BaseModel):
     """Agrupa a configuração que será gravada como YAML em uma área de trabalho.
 
@@ -51,6 +77,9 @@ class AdaptbookConfiguration(BaseModel):
 
     book: BookSettings = Field(serialization_alias="livro")
     model: ModelSettings = Field(default_factory=ModelSettings, serialization_alias="modelo")
+    segmentation: SegmentationSettings = Field(
+        default_factory=SegmentationSettings, serialization_alias="segmentacao"
+    )
 
 
 def create_initial_configuration(source_pdf: Path) -> AdaptbookConfiguration:
