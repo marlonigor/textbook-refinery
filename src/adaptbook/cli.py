@@ -25,7 +25,7 @@ def init(source_pdf: Annotated[Path, typer.Argument(help="PDF do livro a prepara
 
     try:
         workspace = BookWorkspaceInitializer().initialize(source_pdf)
-    except WorkspaceValidationError as error:
+    except (OSError, WorkspaceValidationError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=2) from error
     typer.echo(f"Área de trabalho criada: {workspace.root}")

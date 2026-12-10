@@ -1,7 +1,7 @@
 """Testes da primeira experiência visual da aplicação."""
 
 import tkinter as tk
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -84,9 +84,10 @@ def root() -> Generator[tk.Tk]:
     window.destroy()
 
 
-def test_shows_created_workspace_after_pdf_selection(root: tk.Tk, tmp_path: Path) -> None:
-    source_pdf = tmp_path / "livro.pdf"
-    source_pdf.write_bytes(b"%PDF-1.4")
+def test_shows_created_workspace_after_pdf_selection(
+    root: tk.Tk, tmp_path: Path, blank_pdf: Callable[[Path], Path]
+) -> None:
+    source_pdf = blank_pdf(tmp_path / "livro.pdf")
     opener = FakeWorkspaceOpener()
     application = _application(root, source_pdf, opener=opener)
 
@@ -95,7 +96,7 @@ def test_shows_created_workspace_after_pdf_selection(root: tk.Tk, tmp_path: Path
 
     assert "Área de trabalho criada" in application.status_message
     assert application.step_message == "Etapa 1 de 5 concluída: Livro."
-    assert application.workspace_message.endswith("trabalho\\livro")
+    assert Path(application.workspace_message).parts[-2:] == ("trabalho", "livro")
     assert opener.opened_paths[0].name == "livro"
 
 
@@ -120,11 +121,12 @@ def test_enters_and_exits_event_loop(root: tk.Tk, tmp_path: Path) -> None:
     assert application.status_message == "Selecione um PDF para começar."
 
 
-def test_generates_page_map_from_created_workspace(root: tk.Tk, tmp_path: Path) -> None:
+def test_generates_page_map_from_created_workspace(
+    root: tk.Tk, tmp_path: Path, blank_pdf: Callable[[Path], Path]
+) -> None:
     """Leva a pessoa da seleção do livro à segunda etapa visível do fluxo."""
 
-    source_pdf = tmp_path / "livro.pdf"
-    source_pdf.write_bytes(b"%PDF-1.4")
+    source_pdf = blank_pdf(tmp_path / "livro.pdf")
     mapper = FakePageMapCreator()
     application = _application(root, source_pdf, page_map_creator=mapper)
 

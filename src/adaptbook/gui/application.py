@@ -372,12 +372,12 @@ class AdaptbookDesktopApplication:
     def _initialize_workspace(self, source_pdf: Path) -> None:
         try:
             workspace = self._initializer.initialize(source_pdf)
-        except WorkspaceValidationError as error:
+        except (OSError, WorkspaceValidationError) as error:
             self._show_workspace_error(error)
             return
         self._show_workspace_success(workspace)
 
-    def _show_workspace_error(self, error: WorkspaceValidationError) -> None:
+    def _show_workspace_error(self, error: OSError | WorkspaceValidationError) -> None:
         self._status.set("Não foi possível criar a área de trabalho.")
         self._notifier.show_error("Adaptbook", str(error))
 
