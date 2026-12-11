@@ -13,6 +13,7 @@ from adaptbook import workspace as workspace_module
 from adaptbook.workspace import (
     BookWorkspaceInitializer,
     BookWorkspaceLoader,
+    WorkspaceAlreadyExistsError,
     WorkspaceValidationError,
 )
 
@@ -102,19 +103,22 @@ def test_accepts_pdf_with_owner_password_only(tmp_path: Path) -> None:
     assert workspace.manifest_path.exists()
 
 
-def test_rejects_existing_workspace_without_overwriting_files(
+def test_never_writes_into_a_foreign_folder_with_the_same_name(
     tmp_path: Path, blank_pdf: PdfFactory
 ) -> None:
+    """Uma pasta "livro" que não é área deste PDF fica intacta; a nova área ganha sufixo."""
+
     source_pdf = blank_pdf(tmp_path / "livro.pdf")
-    workspace_root = tmp_path / "trabalho" / "livro"
-    workspace_root.mkdir(parents=True)
-    marker = workspace_root / "preservar.txt"
+    foreign_folder = tmp_path / "trabalho" / "livro"
+    foreign_folder.mkdir(parents=True)
+    marker = foreign_folder / "preservar.txt"
     marker.write_text("não sobrescrever", encoding="utf-8")
 
-    with pytest.raises(WorkspaceValidationError, match="já existe"):
-        BookWorkspaceInitializer(clock=_fixed_clock).initialize(source_pdf)
+    workspace = BookWorkspaceInitializer(clock=_fixed_clock).initialize(source_pdf)
 
     assert marker.read_text(encoding="utf-8") == "não sobrescrever"
+    assert sorted(path.name for path in foreign_folder.iterdir()) == ["preservar.txt"]
+    assert workspace.root.name.startswith("livro-")
 
 
 def test_failure_midway_leaves_no_partial_workspace(
@@ -189,6 +193,38 @@ def test_loads_schema_one_manifest_with_absolute_path(
     loaded_workspace = BookWorkspaceLoader().load(workspace.root)
 
     assert loaded_workspace.source_pdf_path == source_pdf.resolve()
+
+
+def test_separates_books_whose_names_collide(tmp_path: Path) -> None:
+    """Dois PDFs diferentes com o mesmo nome normalizado ganham pastas separadas."""
+
+    first_pdf = tmp_path / "Espanhol A2.pdf"
+    second_pdf = tmp_path / "espanhol-a2.pdf"
+    for path, pages in ((first_pdf, 1), (second_pdf, 2)):
+        writer = PdfWriter()
+        for _ in range(pages):
+            writer.add_blank_page(width=200, height=300)
+        with path.open("wb") as stream:
+            writer.write(stream)
+    initializer = BookWorkspaceInitializer(clock=_fixed_clock)
+
+    first = initializer.initialize(first_pdf)
+    second = initializer.initialize(second_pdf)
+
+    assert first.root.name == "espanhol-a2"
+    assert second.root.name.startswith("espanhol-a2-")
+    assert len(second.root.name) == len("espanhol-a2-") + 8
+
+
+def test_reports_existing_workspace_for_the_same_book(
+    tmp_path: Path, blank_pdf: PdfFactory
+) -> None:
+    source_pdf = blank_pdf(tmp_path / "livro.pdf")
+    initializer = BookWorkspaceInitializer(clock=_fixed_clock)
+    initializer.initialize(source_pdf)
+
+    with pytest.raises(WorkspaceAlreadyExistsError):
+        initializer.initialize(source_pdf)
 
 
 def _fixed_clock() -> datetime:

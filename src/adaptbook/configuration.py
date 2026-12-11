@@ -1,8 +1,13 @@
 """Modelos da configuração local de cada livro."""
 
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+
+# Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
+TargetLanguage = Literal["de", "en", "es", "fr", "it", "pt"]
+CefrLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
 
 
 class BookSettings(BaseModel):
@@ -14,10 +19,10 @@ class BookSettings(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     file_name: str = Field(serialization_alias="arquivo", validation_alias="arquivo")
-    target_language: str = Field(
+    target_language: TargetLanguage = Field(
         default="es", serialization_alias="idioma_alvo", validation_alias="idioma_alvo"
     )
-    level: str = Field(default="A2", serialization_alias="nivel", validation_alias="nivel")
+    level: CefrLevel = Field(default="A2", serialization_alias="nivel", validation_alias="nivel")
     instruction_language: str = Field(
         default="igual_ao_livro",
         serialization_alias="idioma_instrucoes",
@@ -28,7 +33,7 @@ class BookSettings(BaseModel):
         serialization_alias="transcricoes_extra",
         validation_alias="transcricoes_extra",
     )
-    answer_key_pages: list[int] = Field(
+    answer_key_pages: list[PositiveInt] = Field(
         default_factory=list,
         serialization_alias="paginas_gabarito",
         validation_alias="paginas_gabarito",
@@ -48,16 +53,20 @@ class ModelSettings(BaseModel):
     )
     detection_temperature: float = Field(
         default=0.0,
+        ge=0.0,
+        le=2.0,
         serialization_alias="temperatura_deteccao",
         validation_alias="temperatura_deteccao",
     )
     generation_temperature: float = Field(
         default=0.7,
+        ge=0.0,
+        le=2.0,
         serialization_alias="temperatura_geracao",
         validation_alias="temperatura_geracao",
     )
     simultaneous_requests: int = Field(
-        default=4, serialization_alias="simultaneas", validation_alias="simultaneas"
+        default=4, ge=1, le=16, serialization_alias="simultaneas", validation_alias="simultaneas"
     )
 
 
