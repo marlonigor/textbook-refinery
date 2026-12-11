@@ -4,7 +4,7 @@ import csv
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,11 +42,14 @@ class ExtractedPdfPage:
 class PdfTextReader(Protocol):
     """Define a leitura de texto posicionado de um PDF.
 
-    Exemplo: ``reader.read_pages(Path("livro.pdf"))``.
+    Exemplo: ``reader.iter_pages(Path("livro.pdf"))``.
     """
 
-    def read_pages(self, source_pdf: Path) -> tuple[ExtractedPdfPage, ...]:
-        """Lê todas as páginas de um PDF sem alterá-lo."""
+    def page_count(self, source_pdf: Path) -> int:
+        """Conta as páginas antes da leitura para o progresso mostrar o total."""
+
+    def iter_pages(self, source_pdf: Path) -> Iterator[ExtractedPdfPage]:
+        """Entrega uma página por vez, sem alterar o PDF nem guardar o livro inteiro."""
 
 
 class OcrTextReader(Protocol):
@@ -72,17 +75,28 @@ class OcrTsvCommandExecutor(Protocol):
 class PdfPlumberTextReader:
     """Extrai palavras e coordenadas preservadas na camada textual do PDF.
 
-    Exemplo: ``PdfPlumberTextReader().read_pages(Path("livro.pdf"))``.
+    Exemplo: ``PdfPlumberTextReader().iter_pages(Path("livro.pdf"))``.
     """
 
-    def read_pages(self, source_pdf: Path) -> tuple[ExtractedPdfPage, ...]:
+    def page_count(self, source_pdf: Path) -> int:
+        """Abre o PDF só para contar as páginas."""
+
+        try:
+            with pdfplumber.open(str(source_pdf)) as document:
+                return len(document.pages)
+        except Exception as error:
+            raise _unreadable_pdf_error(source_pdf, error) from error
+
+    def iter_pages(self, source_pdf: Path) -> Iterator[ExtractedPdfPage]:
         """Lê as páginas usando a biblioteca permissiva definida no ADR-0002."""
 
         try:
             with pdfplumber.open(str(source_pdf)) as document:
-                return tuple(
-                    _pdf_page(page, index) for index, page in enumerate(document.pages, start=1)
-                )
+                for index, page in enumerate(document.pages, start=1):
+                    extracted_page = _pdf_page(page, index)
+                    # Libera o cache do pdfminer: livros de 300 páginas não acumulam memória.
+                    page.close()
+                    yield extracted_page
         except PageMapExtractionError:
             raise
         except Exception as error:

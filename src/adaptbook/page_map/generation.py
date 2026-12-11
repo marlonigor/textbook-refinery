@@ -1,7 +1,7 @@
 """Caso de uso que persiste o mapa de páginas de uma área de trabalho."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from adaptbook.file_storage import write_text_atomically
@@ -17,6 +17,14 @@ from adaptbook.page_map.models import MappedPage, PageMapDocument, PositionedWor
 from adaptbook.workspace import BookWorkspace
 
 PageMapProgressReporter = Callable[[int, int], None]
+CancellationCheck = Callable[[], bool]
+
+
+class PageMapCancelledError(Exception):
+    """Indica que a pessoa interrompeu o mapa; nenhum arquivo parcial é gravado.
+
+    Exemplo: ``raise PageMapCancelledError("cancelado")``.
+    """
 
 
 class PageMapGenerator:
@@ -34,32 +42,42 @@ class PageMapGenerator:
         self._ocr_reader = ocr_reader or TesseractOcrTextReader()
 
     def generate(
-        self, workspace: BookWorkspace, progress: PageMapProgressReporter | None = None
+        self,
+        workspace: BookWorkspace,
+        progress: PageMapProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
     ) -> Path:
         """Cria ou atualiza o JSON derivado do PDF da área de trabalho.
 
-        Exemplo: ``generator.generate(workspace, report_progress)``.
+        Exemplo: ``generator.generate(workspace, report_progress, cancel_event.is_set)``.
         """
 
-        pages = self._text_reader.read_pages(workspace.source_pdf_path)
-        mapped_pages = _mapped_pages(pages, workspace.source_pdf_path, self._ocr_reader, progress)
-        document = PageMapDocument(workspace.source_pdf_path.name, mapped_pages)
+        source_pdf = workspace.source_pdf_path
+        mapped_pages = tuple(self._map_pages(source_pdf, progress, cancel_requested))
+        document = PageMapDocument(source_pdf.name, mapped_pages)
         output_path = workspace.root / "02_mapa" / "mapa_paginas.json"
         _write_document(output_path, document)
         return output_path
 
+    def _map_pages(
+        self,
+        source_pdf: Path,
+        progress: PageMapProgressReporter | None,
+        cancel_requested: CancellationCheck | None,
+    ) -> Iterator[MappedPage]:
+        total_pages = self._text_reader.page_count(source_pdf)
+        _report_progress(progress, 0, total_pages)
+        for page in self._text_reader.iter_pages(source_pdf):
+            _raise_if_cancelled(cancel_requested, page.number)
+            yield _mapped_page(page, source_pdf, self._ocr_reader)
+            _report_progress(progress, page.number, total_pages)
 
-def _mapped_pages(
-    pages: tuple[ExtractedPdfPage, ...],
-    source_pdf: Path,
-    ocr_reader: OcrTextReader,
-    progress: PageMapProgressReporter | None,
-) -> tuple[MappedPage, ...]:
-    mapped_pages: list[MappedPage] = []
-    for page in pages:
-        mapped_pages.append(_mapped_page(page, source_pdf, ocr_reader))
-        _report_progress(progress, page.number, len(pages))
-    return tuple(mapped_pages)
+
+def _raise_if_cancelled(cancel_requested: CancellationCheck | None, page_number: int) -> None:
+    if cancel_requested is not None and cancel_requested():
+        raise PageMapCancelledError(
+            f"Mapa cancelado antes da página {page_number}; nenhum arquivo foi alterado."
+        )
 
 
 def _mapped_page(page: ExtractedPdfPage, source_pdf: Path, ocr_reader: OcrTextReader) -> MappedPage:

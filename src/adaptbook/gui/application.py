@@ -1,161 +1,52 @@
-"""Janela inicial para criar áreas de trabalho de textbooks."""
+"""Janela principal: criar ou retomar a área de um livro e gerar o mapa de páginas."""
 
-import subprocess
+import threading
 import tkinter as tk
-from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
-from typing import Protocol
+from tkinter import ttk
 
+from adaptbook.gui.adapters import (
+    ExplorerWorkspaceOpener,
+    ThreadBackgroundRunner,
+    TkPdfPathSelector,
+    TkUserNotifier,
+    TkWorkspaceFolderSelector,
+)
+from adaptbook.gui.ports import DesktopApplicationDependencies
+from adaptbook.gui.theme import apply_theme
 from adaptbook.page_map.extraction import PageMapExtractionError
-from adaptbook.page_map.generation import PageMapGenerator, PageMapProgressReporter
-from adaptbook.workspace import BookWorkspace, BookWorkspaceInitializer, WorkspaceValidationError
+from adaptbook.page_map.generation import PageMapCancelledError, PageMapGenerator
+from adaptbook.workspace import (
+    BookWorkspace,
+    BookWorkspaceInitializer,
+    BookWorkspaceLoader,
+    WorkspaceAlreadyExistsError,
+    WorkspaceValidationError,
+)
 
-
-class PdfPathSelector(Protocol):
-    """Define a seleção de PDF para tornar a interface testável.
-
-    Exemplo: ``selector.select_pdf()``.
-    """
-
-    def select_pdf(self) -> Path | None:
-        """Retorna o PDF escolhido ou ``None`` em caso de cancelamento.
-
-        Exemplo: ``Path("livro.pdf")``.
-        """
-
-
-class UserNotifier(Protocol):
-    """Define a notificação de erros mostrada à pessoa usuária.
-
-    Exemplo: ``notifier.show_error("Adaptbook", "erro")``.
-    """
-
-    def show_error(self, title: str, message: str) -> None:
-        """Exibe um erro sem acoplar a regra de negócio ao Tkinter.
-
-        Exemplo: ``notifier.show_error("Adaptbook", "PDF inválido")``.
-        """
-
-
-class WorkspaceOpener(Protocol):
-    """Define a abertura da área de trabalho no sistema operacional.
-
-    Exemplo: ``opener.open_workspace(Path("trabalho/livro"))``.
-    """
-
-    def open_workspace(self, workspace_path: Path) -> None:
-        """Abre a pasta de trabalho criada pela aplicação.
-
-        Exemplo: ``opener.open_workspace(Path("trabalho/livro"))``.
-        """
-
-
-class PageMapCreator(Protocol):
-    """Define a geração de mapa para isolar a regra de negócio da tela.
-
-    Exemplo: ``creator.generate(workspace, report_progress)``.
-    """
-
-    def generate(
-        self, workspace: BookWorkspace, progress: PageMapProgressReporter | None = None
-    ) -> Path:
-        """Gera o artefato estruturado e informa o progresso por página."""
-
-
-@dataclass(frozen=True, slots=True)
-class DesktopApplicationDependencies:
-    """Agrupa as integrações injetadas na janela principal.
-
-    Exemplo: ``DesktopApplicationDependencies(initializer, selector, notifier, opener, mapper)``.
-    """
-
-    initializer: BookWorkspaceInitializer
-    selector: PdfPathSelector
-    notifier: UserNotifier
-    opener: WorkspaceOpener
-    page_map_creator: PageMapCreator
-
-
-class TkPdfPathSelector:
-    """Abre o seletor nativo de arquivos do Windows.
-
-    Exemplo: ``TkPdfPathSelector().select_pdf()``.
-    """
-
-    def select_pdf(self) -> Path | None:
-        """Converte a escolha nativa em caminho tipado.
-
-        Exemplo: ``Path("C:/livro.pdf")``.
-        """
-
-        selected_file = filedialog.askopenfilename(
-            filetypes=(("PDF", "*.pdf"), ("Todos os arquivos", "*.*"))
-        )
-        return Path(selected_file) if selected_file else None
-
-
-class TkUserNotifier:
-    """Mostra erros da aplicação em caixas nativas.
-
-    Exemplo: ``TkUserNotifier(root).show_error("Adaptbook", "erro")``.
-    """
-
-    def __init__(self, root: tk.Tk) -> None:
-        self._root = root
-
-    def show_error(self, title: str, message: str) -> None:
-        """Abre uma caixa de erro vinculada à janela principal.
-
-        Exemplo: ``notifier.show_error("Adaptbook", "PDF inválido")``.
-        """
-
-        messagebox.showerror(title, message, parent=self._root)
-
-
-class ExplorerWorkspaceOpener:
-    """Abre pastas existentes pelo Explorador de Arquivos do Windows.
-
-    Exemplo: ``ExplorerWorkspaceOpener().open_workspace(Path("trabalho/livro"))``.
-    """
-
-    def open_workspace(self, workspace_path: Path) -> None:
-        """Inicia o Explorador na área de trabalho escolhida.
-
-        Exemplo: ``opener.open_workspace(Path("trabalho/livro"))``.
-        """
-
-        if not workspace_path.is_dir():
-            expected_state = "uma pasta de trabalho existente"
-            message = f"Área indisponível: recebido {workspace_path}; esperada {expected_state}."
-            raise OSError(message)
-        subprocess.Popen(["explorer.exe", str(workspace_path)])
+_STEP_NAMES = ("Livro", "Mapa", "Auditoria", "Adaptações", "PDF final")
+_EXPECTED_ERRORS = (OSError, PageMapExtractionError, WorkspaceValidationError)
 
 
 class AdaptbookDesktopApplication:
-    """Coordena a primeira tela gráfica do Adaptbook.
+    """Coordena a tela do Adaptbook sem conter regra de negócio.
 
-    Exemplo: ``AdaptbookDesktopApplication(root, initializer)``.
+    Exemplo: ``AdaptbookDesktopApplication(root, dependencies)``.
     """
 
-    def __init__(
-        self,
-        root: tk.Tk,
-        dependencies: DesktopApplicationDependencies,
-    ) -> None:
+    def __init__(self, root: tk.Tk, dependencies: DesktopApplicationDependencies) -> None:
         self._root = root
-        self._initializer = dependencies.initializer
-        self._selector = dependencies.selector
-        self._notifier = dependencies.notifier
-        self._opener = dependencies.opener
-        self._page_map_creator = dependencies.page_map_creator
-        self._status = tk.StringVar(value="Selecione um PDF para começar.")
+        self._dependencies = dependencies
+        self._status = tk.StringVar(value="Selecione o PDF de um livro ou abra um livro iniciado.")
         self._step_message = tk.StringVar(value="Etapa 1 de 5: selecione o livro.")
-        self._workspace = tk.StringVar(value="Nenhuma área de trabalho criada.")
-        self._workspace_path: Path | None = None
+        self._workspace = tk.StringVar(value="Nenhuma área de trabalho aberta.")
+        self._progress = tk.DoubleVar(value=0.0)
         self._book_workspace: BookWorkspace | None = None
+        self._cancel_event = threading.Event()
+        self._busy = False
         self._step_labels: list[ttk.Label] = []
-        self._configure_window()
+        apply_theme(root)
         self._build_layout()
 
     def run(self) -> None:
@@ -168,95 +59,118 @@ class AdaptbookDesktopApplication:
 
     @property
     def status_message(self) -> str:
-        """Expõe a última mensagem de progresso para testes e acessibilidade.
-
-        Exemplo: ``application.status_message``.
-        """
+        """Expõe a última mensagem de progresso para testes e acessibilidade."""
 
         return self._status.get()
 
     @property
     def workspace_message(self) -> str:
-        """Expõe o caminho informado pela interface após a inicialização.
-
-        Exemplo: ``application.workspace_message``.
-        """
+        """Expõe o caminho informado pela interface."""
 
         return self._workspace.get()
 
     @property
     def step_message(self) -> str:
-        """Expõe o progresso textual para testes e tecnologias assistivas.
-
-        Exemplo: ``application.step_message``.
-        """
+        """Expõe o progresso textual para testes e tecnologias assistivas."""
 
         return self._step_message.get()
 
-    def _configure_window(self) -> None:
-        self._root.title("Adaptbook")
-        self._root.configure(background="#F4F1EA")
-        self._root.minsize(880, 560)
-        self._configure_style()
+    @property
+    def progress_percent(self) -> float:
+        """Expõe o valor da barra de progresso do mapa, de 0 a 100."""
 
-    def _configure_style(self) -> None:
-        style = ttk.Style(self._root)
-        style.theme_use("clam")
-        style.configure("Surface.TFrame", background="#FFFDF8")
-        style.configure("Body.TFrame", background="#F4F1EA")
-        self._configure_label_styles(style)
-        self._configure_step_styles(style)
-        self._configure_primary_button_style(style)
-        self._configure_secondary_button_style(style)
+        return self._progress.get()
 
-    def _configure_label_styles(self, style: ttk.Style) -> None:
-        style.configure(
-            "Title.TLabel",
-            background="#FFFDF8",
-            foreground="#18212B",
-            font=("Segoe UI", 24, "bold"),
-        )
-        style.configure(
-            "Body.TLabel", background="#FFFDF8", foreground="#18212B", font=("Segoe UI", 11)
-        )
-        style.configure(
-            "Muted.TLabel", background="#FFFDF8", foreground="#52606D", font=("Segoe UI", 10)
-        )
+    @property
+    def is_busy(self) -> bool:
+        """Informa se uma etapa longa está em andamento."""
 
-    def _configure_step_styles(self, style: ttk.Style) -> None:
-        style.configure(
-            "CompletedStep.TLabel",
-            background="#FFFDF8",
-            foreground="#236B4A",
-            font=("Segoe UI", 11, "bold"),
-        )
-        style.configure(
-            "UpcomingStep.TLabel", background="#FFFDF8", foreground="#52606D", font=("Segoe UI", 11)
+        return self._busy
+
+    def select_pdf(self) -> None:
+        """Cria a área do PDF escolhido ou reabre a que já existe.
+
+        Exemplo: ``application.select_pdf()``.
+        """
+
+        source_pdf = self._dependencies.pdf_selector.select_pdf()
+        if source_pdf is not None and not self._busy:
+            self._create_workspace(source_pdf)
+
+    def _create_workspace(self, source_pdf: Path) -> None:
+        try:
+            workspace = self._dependencies.initializer.initialize(source_pdf)
+        except WorkspaceAlreadyExistsError as error:
+            message = "Este livro já tinha uma área de trabalho. Reabri para você continuar."
+            self._reopen_workspace(error.workspace_root, message)
+            return
+        except _EXPECTED_ERRORS as error:
+            self._show_error("Não foi possível criar a área de trabalho.", error)
+            return
+        self._show_workspace(
+            workspace, "Área de trabalho criada. Próxima etapa: mapear as páginas."
         )
 
-    def _configure_primary_button_style(self, style: ttk.Style) -> None:
-        style.configure(
-            "Primary.TButton",
-            background="#176B87",
-            foreground="#FFFFFF",
-            font=("Segoe UI", 11, "bold"),
-            padding=(20, 12),
-        )
-        style.map(
-            "Primary.TButton",
-            background=[("active", "#12566E"), ("disabled", "#A6BFC9")],
-            foreground=[("disabled", "#F4F1EA")],
-        )
+    def open_existing_workspace(self) -> None:
+        """Retoma um livro a partir da pasta ``trabalho/<livro>``.
 
-    def _configure_secondary_button_style(self, style: ttk.Style) -> None:
-        style.configure(
-            "Secondary.TButton",
-            background="#FFFDF8",
-            foreground="#176B87",
-            font=("Segoe UI", 11, "bold"),
-            padding=(20, 12),
+        Exemplo: ``application.open_existing_workspace()``.
+        """
+
+        workspace_root = self._dependencies.folder_selector.select_workspace()
+        if workspace_root is None or self._busy:
+            return
+        self._reopen_workspace(workspace_root, "Livro reaberto. Continue de onde parou.")
+
+    def open_workspace(self) -> None:
+        """Abre a área atual no Explorador sem alterar os arquivos do livro.
+
+        Exemplo: ``application.open_workspace()``.
+        """
+
+        if self._book_workspace is None:
+            return
+        try:
+            self._dependencies.opener.open_workspace(self._book_workspace.root)
+        except OSError as error:
+            self._dependencies.notifier.show_error("Adaptbook", str(error))
+
+    def generate_page_map(self) -> None:
+        """Inicia o mapa em segundo plano; a janela segue respondendo.
+
+        Exemplo: ``application.generate_page_map()``.
+        """
+
+        workspace = self._book_workspace
+        if workspace is None or self._busy:
+            return
+        self._cancel_event.clear()
+        self._set_busy(True)
+        self._progress.set(0.0)
+        self._step_message.set("Etapa 2 de 5: preparando o mapa.")
+        self._status.set("Lendo o PDF. A janela continua livre e você pode cancelar.")
+        self._start_page_map(workspace)
+
+    def cancel_page_map(self) -> None:
+        """Pede o fim do mapa depois da página atual.
+
+        Exemplo: ``application.cancel_page_map()``.
+        """
+
+        if not self._busy:
+            return
+        self._cancel_event.set()
+        self._cancel_button.state(["disabled"])
+        self._status.set("Cancelando depois da página atual. Nenhum arquivo será alterado.")
+
+    def _start_page_map(self, workspace: BookWorkspace) -> None:
+        creator = self._dependencies.page_map_creator
+        self._dependencies.runner.run(
+            lambda report: creator.generate(workspace, report, self._cancel_event.is_set),
+            self._report_page_mapping_progress,
+            self._show_page_map_success,
+            self._show_page_map_failure,
         )
-        style.map("Secondary.TButton", background=[("active", "#E6F0F4")])
 
     def _build_layout(self) -> None:
         body = ttk.Frame(self._root, style="Body.TFrame", padding=32)
@@ -265,173 +179,167 @@ class AdaptbookDesktopApplication:
         self._root.rowconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
         self._build_steps(body)
-        self._build_workspace_panel(body)
+        panel = ttk.Frame(body, style="Surface.TFrame", padding=40)
+        panel.grid(row=0, column=1, sticky="nsew")
+        panel.columnconfigure(0, weight=1)
+        self._build_heading(panel)
+        self._build_book_actions(panel)
+        self._build_map_actions(panel)
+        self._build_feedback(panel)
 
     def _build_steps(self, parent: ttk.Frame) -> None:
         steps = ttk.Frame(parent, style="Surface.TFrame", padding=24)
         steps.grid(row=0, column=0, sticky="nsw", padx=(0, 24))
         ttk.Label(steps, text="Etapas", style="Title.TLabel").grid(sticky="w")
-        for index, label in enumerate(
-            ("1. Livro", "2. Mapa", "3. Auditoria", "4. Adaptações", "5. PDF final")
-        ):
-            step_label = ttk.Label(steps, text=label, style="UpcomingStep.TLabel")
+        for index, name in enumerate(_STEP_NAMES):
+            step_label = ttk.Label(steps, text=f"{index + 1}. {name}", style="UpcomingStep.TLabel")
             step_label.grid(row=index + 1, sticky="w", pady=(20, 0))
             self._step_labels.append(step_label)
 
-    def _build_workspace_panel(self, parent: ttk.Frame) -> None:
-        panel = ttk.Frame(parent, style="Surface.TFrame", padding=40)
-        panel.grid(row=0, column=1, sticky="nsew")
-        self._build_workspace_heading(panel)
-        self._build_workspace_actions(panel)
-        self._build_workspace_feedback(panel)
-
-    def _build_workspace_heading(self, panel: ttk.Frame) -> None:
+    def _build_heading(self, panel: ttk.Frame) -> None:
         ttk.Label(panel, text="Comece pelo seu livro", style="Title.TLabel").grid(sticky="w")
         ttk.Label(panel, text="O PDF original não será alterado.", style="Body.TLabel").grid(
-            sticky="w", pady=(12, 28)
+            row=1, sticky="w", pady=(12, 28)
         )
 
-    def _build_workspace_actions(self, panel: ttk.Frame) -> None:
-        self._build_pdf_selector(panel)
-        self._build_map_generator(panel)
-        self._build_workspace_opener(panel)
-
-    def _build_pdf_selector(self, panel: ttk.Frame) -> None:
+    def _build_book_actions(self, panel: ttk.Frame) -> None:
+        actions = ttk.Frame(panel, style="Surface.TFrame")
+        actions.grid(row=2, sticky="w")
         self._select_pdf_button = ttk.Button(
-            panel, text="Selecionar PDF do livro", style="Primary.TButton", command=self.select_pdf
-        )
-        self._select_pdf_button.grid(row=2, sticky="w")
-
-    def _build_map_generator(self, panel: ttk.Frame) -> None:
-        self._generate_map_button = ttk.Button(
-            panel,
-            text="Gerar mapa de páginas",
+            actions,
+            text="Selecionar PDF do livro",
             style="Primary.TButton",
-            command=self.generate_page_map,
+            command=self.select_pdf,
         )
-        self._generate_map_button.grid(row=3, sticky="w", pady=(16, 0))
-        self._generate_map_button.grid_remove()
-
-    def _build_workspace_opener(self, panel: ttk.Frame) -> None:
-        self._open_workspace_button = ttk.Button(
-            panel,
-            text="Abrir área de trabalho",
+        self._select_pdf_button.grid(row=0, column=0, sticky="w")
+        self._open_existing_button = ttk.Button(
+            actions,
+            text="Abrir livro iniciado",
             style="Secondary.TButton",
-            command=self.open_workspace,
+            command=self.open_existing_workspace,
         )
-        self._open_workspace_button.grid(row=4, sticky="w", pady=(16, 0))
-        self._open_workspace_button.grid_remove()
+        self._open_existing_button.grid(row=0, column=1, sticky="w", padx=(12, 0))
 
-    def _build_workspace_feedback(self, panel: ttk.Frame) -> None:
-        ttk.Label(panel, textvariable=self._step_message, style="Muted.TLabel").grid(
-            row=6, sticky="w", pady=(28, 8)
+    def _build_map_actions(self, panel: ttk.Frame) -> None:
+        actions = ttk.Frame(panel, style="Surface.TFrame")
+        actions.grid(row=3, sticky="w", pady=(16, 0))
+        self._generate_map_button = _button(
+            actions, "Gerar mapa de páginas", self.generate_page_map
         )
-        ttk.Label(panel, textvariable=self._status, style="Body.TLabel", wraplength=500).grid(
-            row=7, sticky="w", pady=(0, 8)
+        self._cancel_button = _button(actions, "Cancelar", self.cancel_page_map, "Secondary")
+        self._open_workspace_button = _button(
+            actions, "Abrir área de trabalho", self.open_workspace, "Secondary"
         )
-        ttk.Label(panel, textvariable=self._workspace, style="Muted.TLabel", wraplength=500).grid(
-            row=8, sticky="w"
+        for column, button in enumerate(
+            (self._generate_map_button, self._cancel_button, self._open_workspace_button)
+        ):
+            button.grid(row=0, column=column, sticky="w", padx=(0 if column == 0 else 12, 0))
+            button.grid_remove()
+
+    def _build_feedback(self, panel: ttk.Frame) -> None:
+        self._progress_bar = ttk.Progressbar(
+            panel, variable=self._progress, maximum=100, style="Map.Horizontal.TProgressbar"
         )
-
-    def select_pdf(self) -> None:
-        """Cria a área de trabalho para o PDF escolhido na janela.
-
-        Exemplo: ``application.select_pdf()``.
-        """
-
-        source_pdf = self._selector.select_pdf()
-        if source_pdf is None:
-            return
-        self._initialize_workspace(source_pdf)
-
-    def open_workspace(self) -> None:
-        """Abre a área criada sem alterar os arquivos do livro.
-
-        Exemplo: ``application.open_workspace()``.
-        """
-
-        if self._workspace_path is None:
-            return
-        try:
-            self._opener.open_workspace(self._workspace_path)
-        except OSError as error:
-            self._notifier.show_error("Adaptbook", str(error))
-
-    def generate_page_map(self) -> None:
-        """Gera o mapa do livro criado nesta sessão da aplicação.
-
-        Exemplo: ``application.generate_page_map()``.
-        """
-
-        if self._book_workspace is None:
-            return
-        self._prepare_page_map_generation()
-        self._root.update_idletasks()
-        self._create_page_map()
-
-    def _initialize_workspace(self, source_pdf: Path) -> None:
-        try:
-            workspace = self._initializer.initialize(source_pdf)
-        except (OSError, WorkspaceValidationError) as error:
-            self._show_workspace_error(error)
-            return
-        self._show_workspace_success(workspace)
-
-    def _show_workspace_error(self, error: OSError | WorkspaceValidationError) -> None:
-        self._status.set("Não foi possível criar a área de trabalho.")
-        self._notifier.show_error("Adaptbook", str(error))
-
-    def _show_workspace_success(self, workspace: BookWorkspace) -> None:
-        self._book_workspace = workspace
-        self._workspace_path = workspace.root
-        self._mark_book_step_completed()
-        self._select_pdf_button.state(["disabled"])
-        self._generate_map_button.grid()
-        self._open_workspace_button.grid()
-        self._step_message.set("Etapa 1 de 5 concluída: Livro.")
-        self._status.set(
-            "Área de trabalho criada. A próxima etapa será mapear as páginas do livro."
-        )
-        self._workspace.set(str(workspace.root))
-
-    def _mark_book_step_completed(self) -> None:
-        self._step_labels[0].configure(text="1. Livro — concluído", style="CompletedStep.TLabel")
-
-    def _prepare_page_map_generation(self) -> None:
-        self._generate_map_button.state(["disabled"])
-        self._step_message.set("Etapa 2 de 5: mapeando páginas.")
-        self._status.set("Gerando mapa de páginas. O progresso aparecerá a cada página concluída.")
-
-    def _create_page_map(self) -> None:
-        workspace = self._book_workspace
-        if workspace is None:
-            return
-        try:
-            output_path = self._page_map_creator.generate(
-                workspace, self._report_page_mapping_progress
+        self._progress_bar.grid(row=4, sticky="ew", pady=(24, 0))
+        self._progress_bar.grid_remove()
+        for row, (variable, style) in enumerate(
+            ((self._step_message, "Muted.TLabel"), (self._status, "Body.TLabel")), start=5
+        ):
+            ttk.Label(panel, textvariable=variable, style=style, wraplength=520).grid(
+                row=row, sticky="w", pady=(16, 0)
             )
-        except (OSError, PageMapExtractionError) as error:
-            self._show_page_map_error(error)
+        ttk.Label(panel, textvariable=self._workspace, style="Muted.TLabel", wraplength=520).grid(
+            row=7, sticky="w", pady=(8, 0)
+        )
+
+    def _reopen_workspace(self, workspace_root: Path, message: str) -> None:
+        try:
+            workspace = self._dependencies.loader.load(workspace_root)
+        except _EXPECTED_ERRORS as error:
+            self._show_error("Não foi possível abrir a área de trabalho.", error)
             return
-        self._show_page_map_success(output_path)
+        self._show_workspace(workspace, message)
+
+    def _show_workspace(self, workspace: BookWorkspace, message: str) -> None:
+        self._book_workspace = workspace
+        self._progress.set(0.0)
+        for widget in (self._generate_map_button, self._open_workspace_button, self._progress_bar):
+            widget.grid()
+        self._workspace.set(str(workspace.root))
+        if _page_map_path(workspace).is_file():
+            self._mark_steps_completed(2)
+            self._progress.set(100.0)
+            message = f"{message} O mapa de páginas já existe; gere de novo se quiser."
+        else:
+            self._mark_steps_completed(1)
+        self._status.set(message)
+
+    def _mark_steps_completed(self, completed: int) -> None:
+        for index, (label, name) in enumerate(zip(self._step_labels, _STEP_NAMES, strict=True)):
+            done = index < completed
+            text = f"{index + 1}. {name}" + (": concluído" if done else "")
+            label.configure(
+                text=text, style="CompletedStep.TLabel" if done else "UpcomingStep.TLabel"
+            )
+        self._step_message.set(f"Etapa {completed} de 5 concluída: {_STEP_NAMES[completed - 1]}.")
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        state = ["disabled"] if busy else ["!disabled"]
+        for button in (
+            self._select_pdf_button,
+            self._open_existing_button,
+            self._generate_map_button,
+        ):
+            button.state(state)
+        self._cancel_button.state(["!disabled"])
+        if busy:
+            self._cancel_button.grid()
+        else:
+            self._cancel_button.grid_remove()
 
     def _report_page_mapping_progress(self, current_page: int, total_pages: int) -> None:
+        self._progress.set(100.0 * current_page / total_pages if total_pages else 0.0)
+        if current_page == 0:
+            self._step_message.set(f"Etapa 2 de 5: {total_pages} páginas para mapear.")
+            return
         self._step_message.set(f"Etapa 2 de 5: mapeando página {current_page} de {total_pages}.")
-        self._status.set("O PDF continua intacto; registrando texto e classificações localmente.")
-        self._root.update_idletasks()
-
-    def _show_page_map_error(self, error: OSError | PageMapExtractionError) -> None:
-        self._generate_map_button.state(["!disabled"])
-        self._status.set("Não foi possível gerar o mapa de páginas.")
-        self._notifier.show_error("Adaptbook", str(error))
 
     def _show_page_map_success(self, output_path: Path) -> None:
-        self._step_labels[1].configure(text="2. Mapa — concluído", style="CompletedStep.TLabel")
-        self._step_message.set("Etapa 2 de 5 concluída: Mapa.")
-        self._status.set(
-            "Mapa de páginas criado. A próxima etapa será auditar as dependências do livro."
-        )
+        self._set_busy(False)
+        self._mark_steps_completed(2)
+        self._progress.set(100.0)
+        self._status.set("Mapa de páginas criado. Próxima etapa: auditar as dependências do livro.")
         self._workspace.set(str(output_path))
+
+    def _show_page_map_failure(self, error: Exception) -> None:
+        self._set_busy(False)
+        self._progress.set(0.0)
+        if isinstance(error, PageMapCancelledError):
+            self._step_message.set("Etapa 2 de 5: mapa cancelado.")
+            self._status.set(str(error))
+            return
+        self._step_message.set("Etapa 2 de 5: mapa não concluído.")
+        self._show_error("Não foi possível gerar o mapa de páginas.", error)
+
+    def _show_error(self, status: str, error: Exception) -> None:
+        self._status.set(status)
+        message = (
+            str(error)
+            if isinstance(error, _EXPECTED_ERRORS)
+            else f"Erro inesperado ({type(error).__name__}): {error}. Tente de novo."
+        )
+        self._dependencies.notifier.show_error("Adaptbook", message)
+
+
+def _button(
+    parent: ttk.Frame, text: str, command: Callable[[], None], kind: str = "Primary"
+) -> ttk.Button:
+    return ttk.Button(parent, text=text, style=f"{kind}.TButton", command=command)
+
+
+def _page_map_path(workspace: BookWorkspace) -> Path:
+    return workspace.root / "02_mapa" / "mapa_paginas.json"
 
 
 def run_desktop_application() -> None:
@@ -443,10 +351,12 @@ def run_desktop_application() -> None:
     root = tk.Tk()
     dependencies = DesktopApplicationDependencies(
         initializer=BookWorkspaceInitializer(),
-        selector=TkPdfPathSelector(),
+        loader=BookWorkspaceLoader(),
+        pdf_selector=TkPdfPathSelector(),
+        folder_selector=TkWorkspaceFolderSelector(),
         notifier=TkUserNotifier(root),
         opener=ExplorerWorkspaceOpener(),
         page_map_creator=PageMapGenerator(),
+        runner=ThreadBackgroundRunner(root),
     )
-    application = AdaptbookDesktopApplication(root, dependencies)
-    application.run()
+    AdaptbookDesktopApplication(root, dependencies).run()

@@ -50,6 +50,10 @@ def map(
 
 
 def _report_mapping_progress(current_page: int, total_pages: int) -> None:
+    if current_page == 0:
+        noun = "página" if total_pages == 1 else "páginas"
+        typer.echo(f"Lendo PDF com {total_pages} {noun}...")
+        return
     typer.echo(f"Mapeando página {current_page} de {total_pages}...")
 
 

@@ -45,6 +45,7 @@ def test_creates_page_map_from_an_existing_workspace(tmp_path: Path) -> None:
     assert workspace_result.exit_code == 0
     assert result.exit_code == 0
     assert "Mapa de páginas criado" in result.stdout
+    assert "Lendo PDF com 1 página..." in result.stdout
     assert (workspace_path / "02_mapa" / "mapa_paginas.json").is_file()
 
 

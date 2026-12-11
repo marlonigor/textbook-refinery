@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from adaptbook.configuration import AdaptbookConfiguration, create_initial_configuration
+from adaptbook.errors import WorkspaceAlreadyExistsError as WorkspaceAlreadyExistsError
 from adaptbook.errors import WorkspaceValidationError as WorkspaceValidationError
 from adaptbook.file_storage import write_text_atomically
 from adaptbook.source_pdf import SourcePdfFingerprint, file_sha256, inspect_source_pdf
@@ -157,7 +158,7 @@ def _assert_workspace_is_new(workspace_root: Path) -> None:
     if workspace_root.exists():
         expected_state = "um destino ainda não utilizado"
         message = f"Área de trabalho já existe: {workspace_root}; esperado {expected_state}."
-        raise WorkspaceValidationError(message)
+        raise WorkspaceAlreadyExistsError(message, workspace_root)
 
 
 def _publish_workspace(workspace_root: Path, populate: Callable[[Path], None]) -> None:
