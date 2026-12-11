@@ -5,6 +5,7 @@ from pathlib import Path
 
 MAX_FILE_LINES = 500
 MAX_FUNCTION_LINES = 20
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _python_files(root: Path) -> list[Path]:
@@ -38,7 +39,11 @@ def main() -> int:
     Exemplo: ``python scripts/check_code_limits.py``.
     """
 
-    files = _python_files(Path("src"))
+    # Caminho fixo na raiz do projeto: rodar de outra pasta não pode passar em falso.
+    files = _python_files(_PROJECT_ROOT / "src")
+    if not files:
+        print(f"Nenhum arquivo Python em {_PROJECT_ROOT / 'src'}; esperado o pacote adaptbook.")
+        return 1
     violations = [
         message for path in files for message in _file_violations(path) + _function_violations(path)
     ]

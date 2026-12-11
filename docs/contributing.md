@@ -6,11 +6,21 @@
 .\bin\setup.ps1
 ```
 
+## Dependências
+
+As versões exatas, com hash, ficam em `requirements/dev.lock`. Depois de mudar `pyproject.toml`, gere o lockfile de novo:
+
+```powershell
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.13 --generate-hashes -o requirements/dev.lock
+```
+
 ## Verificar antes do commit
 
 ```powershell
 .\bin\check.ps1
 ```
+
+O script funciona a partir de qualquer pasta. No Linux, rode `xvfb-run -a pwsh ./bin/check.ps1`.
 
 ## Convenções
 

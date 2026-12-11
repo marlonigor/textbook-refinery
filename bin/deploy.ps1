@@ -1,12 +1,7 @@
-$ErrorActionPreference = "Stop"
-$projectPath = Split-Path -Parent $PSScriptRoot
-$pythonPath = Join-Path $projectPath ".venv\Scripts\python.exe"
+. (Join-Path $PSScriptRoot "common.ps1")
 
-& "$PSScriptRoot\check.ps1"
+& (Join-Path $PSScriptRoot "check.ps1")
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
-& $pythonPath -m pip wheel . --no-deps --wheel-dir dist
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
-}
+Invoke-PythonCheck @("-m", "pip", "wheel", ".", "--no-deps", "--wheel-dir", "dist")
