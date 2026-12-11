@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from pypdf import PdfWriter
+
 from adaptbook.page_map.extraction import ExtractedPdfPage
 from adaptbook.page_map.generation import PageMapGenerator
 from adaptbook.page_map.models import PositionedWord
@@ -92,7 +94,10 @@ def _workspace(tmp_path: Path) -> BookWorkspace:
     """Cria uma área de trabalho isolada para cada cenário."""
 
     source_pdf = tmp_path / "livro.pdf"
-    source_pdf.write_bytes(b"%PDF-1.4")
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=300)
+    with source_pdf.open("wb") as stream:
+        writer.write(stream)
     return BookWorkspaceInitializer().initialize(source_pdf)
 
 

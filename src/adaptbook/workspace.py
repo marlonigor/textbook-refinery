@@ -1,9 +1,12 @@
 """Criação segura e reproduzível da pasta de trabalho de um livro."""
 
 import json
+import os
 import re
+import shutil
+import tempfile
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,16 +14,14 @@ from pathlib import Path
 import yaml
 
 from adaptbook.configuration import AdaptbookConfiguration, create_initial_configuration
+from adaptbook.errors import WorkspaceValidationError as WorkspaceValidationError
 from adaptbook.file_storage import write_text_atomically
+from adaptbook.source_pdf import SourcePdfFingerprint, file_sha256, inspect_source_pdf
 
 Clock = Callable[[], datetime]
-
-
-class WorkspaceValidationError(ValueError):
-    """Indica que uma área de trabalho não pode ser criada com segurança.
-
-    Exemplo: ``raise WorkspaceValidationError("arquivo inválido")``.
-    """
+_MANIFEST_SCHEMA_VERSION = 2
+_CONFIGURATION_FILE = "config.yaml"
+_MANIFEST_FILE = "manifesto.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,19 +47,18 @@ class BookWorkspaceInitializer:
         self._clock = clock or _current_time
 
     def initialize(self, source_pdf: Path) -> BookWorkspace:
-        """Valida o PDF e cria arquivos iniciais de forma atômica.
+        """Valida o PDF e publica a área completa de uma vez, ou nada.
 
         Exemplo: ``initializer.initialize(Path("livro.pdf"))``.
         """
 
         normalized_source = _validate_source_pdf(source_pdf)
+        fingerprint = inspect_source_pdf(normalized_source)
         workspace_root = _workspace_root(normalized_source)
         _assert_workspace_is_new(workspace_root)
-        _create_workspace_directories(workspace_root)
-        workspace = _workspace_paths(workspace_root, normalized_source)
-        _write_configuration(workspace.configuration_path, normalized_source)
-        _write_manifest(workspace.manifest_path, normalized_source, self._clock())
-        return workspace
+        manifest = _manifest_contents(workspace_root, normalized_source, fingerprint, self._clock())
+        _publish_workspace(workspace_root, lambda staging: _populate(staging, manifest))
+        return _workspace_paths(workspace_root, normalized_source)
 
 
 class BookWorkspaceLoader:
@@ -68,12 +68,15 @@ class BookWorkspaceLoader:
     """
 
     def load(self, workspace_root: Path) -> BookWorkspace:
-        """Valida os arquivos iniciais e recupera o PDF de origem registrado."""
+        """Valida os arquivos iniciais e confere se o PDF de origem é o mesmo do init."""
 
         normalized_root = workspace_root.expanduser().resolve()
         _assert_workspace_files(normalized_root)
-        source_pdf = _manifest_source(normalized_root / "manifesto.json")
-        return _workspace_paths(normalized_root, _validate_source_pdf(source_pdf))
+        manifest = _read_manifest(normalized_root / _MANIFEST_FILE)
+        recorded_source = normalized_root / _manifest_text(manifest, "arquivo_origem")
+        source_pdf = _validate_source_pdf(recorded_source)
+        _assert_unchanged_source(source_pdf, manifest)
+        return _workspace_paths(normalized_root, source_pdf)
 
 
 def _current_time() -> datetime:
@@ -94,8 +97,8 @@ def _validate_source_pdf(source_pdf: Path) -> Path:
 def _assert_workspace_files(workspace_root: Path) -> None:
     expected_paths = (
         workspace_root,
-        workspace_root / "config.yaml",
-        workspace_root / "manifesto.json",
+        workspace_root / _CONFIGURATION_FILE,
+        workspace_root / _MANIFEST_FILE,
     )
     if all(path.exists() for path in expected_paths):
         return
@@ -105,18 +108,38 @@ def _assert_workspace_files(workspace_root: Path) -> None:
     )
 
 
-def _manifest_source(manifest_path: Path) -> Path:
+def _read_manifest(manifest_path: Path) -> Mapping[str, object]:
     try:
         contents = json.loads(manifest_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise WorkspaceValidationError(
             f"Manifesto inválido: recebido {manifest_path}; esperado JSON válido."
         ) from error
-    source_value = contents.get("arquivo_origem") if isinstance(contents, dict) else None
-    if isinstance(source_value, str):
-        return Path(source_value)
+    if isinstance(contents, dict):
+        return contents
     raise WorkspaceValidationError(
-        f"Manifesto inválido: recebido {manifest_path}; esperado campo arquivo_origem em texto."
+        f"Manifesto inválido: recebido {manifest_path}; esperado objeto JSON."
+    )
+
+
+def _manifest_text(manifest: Mapping[str, object], field: str) -> str:
+    value = manifest.get(field)
+    if isinstance(value, str):
+        return value
+    raise WorkspaceValidationError(
+        f"Manifesto inválido: recebido {field}={value!r}; esperado campo {field} em texto."
+    )
+
+
+def _assert_unchanged_source(source_pdf: Path, manifest: Mapping[str, object]) -> None:
+    # Manifestos da versão 1 não têm hash; seguem aceitos para não quebrar áreas antigas.
+    if "sha256_origem" not in manifest:
+        return
+    if file_sha256(source_pdf) == _manifest_text(manifest, "sha256_origem"):
+        return
+    raise WorkspaceValidationError(
+        f"PDF de origem alterado: recebido {source_pdf.name} com conteúdo diferente; "
+        "esperado o mesmo arquivo usado na criação da área. Crie uma nova área para o novo PDF."
     )
 
 
@@ -137,20 +160,44 @@ def _assert_workspace_is_new(workspace_root: Path) -> None:
         raise WorkspaceValidationError(message)
 
 
-def _create_workspace_directories(workspace_root: Path) -> None:
-    for relative_path in _workspace_directories():
-        (workspace_root / relative_path).mkdir(parents=True, exist_ok=False)
+def _publish_workspace(workspace_root: Path, populate: Callable[[Path], None]) -> None:
+    # Monta tudo numa pasta irmã e renomeia no fim: uma falha não deixa área pela metade.
+    workspace_root.parent.mkdir(parents=True, exist_ok=True)
+    staging_root = Path(
+        tempfile.mkdtemp(prefix=f".{workspace_root.name}-", dir=workspace_root.parent)
+    )
+    try:
+        populate(staging_root)
+        _rename_staging(staging_root, workspace_root)
+    except BaseException:
+        shutil.rmtree(staging_root, ignore_errors=True)
+        raise
 
 
-def _workspace_directories() -> tuple[Path, ...]:
-    return (Path("."), *(Path(name) for name in ("01_ingestao", "02_mapa", "logs")))
+def _rename_staging(staging_root: Path, workspace_root: Path) -> None:
+    try:
+        staging_root.rename(workspace_root)
+    except OSError as error:
+        if not workspace_root.exists():
+            raise
+        _assert_workspace_is_new(workspace_root)
+        raise WorkspaceValidationError(str(error)) from error
+
+
+def _populate(staging_root: Path, manifest: Mapping[str, object]) -> None:
+    for name in ("01_ingestao", "02_mapa", "logs"):
+        (staging_root / name).mkdir()
+    source_name = Path(_manifest_text(manifest, "arquivo_origem")).name
+    _write_configuration(staging_root / _CONFIGURATION_FILE, Path(source_name))
+    contents = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    write_text_atomically(staging_root / _MANIFEST_FILE, contents)
 
 
 def _workspace_paths(workspace_root: Path, source_pdf: Path) -> BookWorkspace:
     return BookWorkspace(
         root=workspace_root,
-        configuration_path=workspace_root / "config.yaml",
-        manifest_path=workspace_root / "manifesto.json",
+        configuration_path=workspace_root / _CONFIGURATION_FILE,
+        manifest_path=workspace_root / _MANIFEST_FILE,
         source_pdf_path=source_pdf,
     )
 
@@ -167,15 +214,20 @@ def _write_yaml_atomically(path: Path, configuration: AdaptbookConfiguration) ->
     write_text_atomically(path, contents)
 
 
-def _write_manifest(path: Path, source_pdf: Path, created_at: datetime) -> None:
-    manifest = _manifest_contents(source_pdf, created_at)
-    write_text_atomically(path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
-
-
-def _manifest_contents(source_pdf: Path, created_at: datetime) -> dict[str, str | int]:
+def _manifest_contents(
+    workspace_root: Path,
+    source_pdf: Path,
+    fingerprint: SourcePdfFingerprint,
+    created_at: datetime,
+) -> dict[str, str | int]:
+    # Caminho relativo: a pasta do livro pode mudar de lugar e não expõe o usuário do Windows.
+    relative_source = Path(os.path.relpath(source_pdf, workspace_root)).as_posix()
     return {
-        "versao_esquema": 1,
-        "arquivo_origem": str(source_pdf),
+        "versao_esquema": _MANIFEST_SCHEMA_VERSION,
+        "arquivo_origem": relative_source,
+        "sha256_origem": fingerprint.sha256,
+        "tamanho_bytes_origem": fingerprint.size_bytes,
+        "paginas_origem": fingerprint.page_count,
         "criado_em": created_at.isoformat(),
         "status_execucao": "inicializado",
     }

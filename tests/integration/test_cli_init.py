@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from pypdf import PageObject, PdfWriter
@@ -10,10 +11,11 @@ from typer.testing import CliRunner
 
 from adaptbook.cli import app
 
+PdfFactory = Callable[[Path], Path]
 
-def test_initializes_workspace_from_cli(tmp_path: Path) -> None:
-    source_pdf = tmp_path / "livro.pdf"
-    source_pdf.write_bytes(b"%PDF-1.4")
+
+def test_initializes_workspace_from_cli(tmp_path: Path, blank_pdf: PdfFactory) -> None:
+    source_pdf = blank_pdf(tmp_path / "livro.pdf")
 
     result = CliRunner().invoke(app, ["init", str(source_pdf)])
 
@@ -46,17 +48,30 @@ def test_creates_page_map_from_an_existing_workspace(tmp_path: Path) -> None:
     assert (workspace_path / "02_mapa" / "mapa_paginas.json").is_file()
 
 
-def test_reports_unreadable_pdf_when_mapping(tmp_path: Path) -> None:
-    """Mostra erro acionável em vez de traceback para PDF corrompido."""
+def test_rejects_renamed_file_on_init(tmp_path: Path) -> None:
+    """Recusa no init um arquivo que só tem a extensão de PDF."""
 
     source_pdf = tmp_path / "livro.pdf"
     source_pdf.write_bytes(b"isto nao e um pdf")
+
+    result = CliRunner().invoke(app, ["init", str(source_pdf)])
+
+    assert result.exit_code == 2
+    assert "sem assinatura %PDF-" in result.stderr
+    assert not (tmp_path / "trabalho" / "livro").exists()
+
+
+def test_refuses_to_map_after_source_pdf_changes(tmp_path: Path, blank_pdf: PdfFactory) -> None:
+    """Impede retomar a área com um PDF diferente do usado no init."""
+
+    source_pdf = _text_pdf(tmp_path)
     CliRunner().invoke(app, ["init", str(source_pdf)])
+    blank_pdf(source_pdf)
 
     result = CliRunner().invoke(app, ["map", str(tmp_path / "trabalho" / "livro")])
 
     assert result.exit_code == 2
-    assert "PDF ilegível" in result.stderr
+    assert "PDF de origem alterado" in result.stderr
 
 
 def test_cli_does_not_load_desktop_interface() -> None:

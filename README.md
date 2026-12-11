@@ -15,6 +15,8 @@ Pré-requisito: Python 3.13 no Windows.
 
 Na janela, selecione o PDF do livro. O Adaptbook criará `trabalho/<nome-do-livro>/`, com `config.yaml`, `manifesto.json` e as pastas das próximas etapas.
 
+Antes de criar a pasta, o Adaptbook confere se o arquivo é mesmo um PDF, se abre sem senha e se tem páginas. O `manifesto.json` guarda o caminho do livro relativo à área e o SHA-256 do PDF. Você pode mover a pasta do livro junto com `trabalho/`. Se trocar o PDF por outro arquivo, as próximas etapas avisam e pedem uma nova área.
+
 Em seguida, escolha **Gerar mapa de páginas**. O resultado fica em
 `02_mapa/mapa_paginas.json`, com texto posicionado, origem do texto e marcações
 iniciais de unidades, atividades, transcrições e gabaritos. O PDF original não

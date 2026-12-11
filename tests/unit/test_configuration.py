@@ -1,5 +1,6 @@
 """Testes da configuração persistida em cada área de trabalho."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,11 +12,12 @@ from adaptbook.configuration import AdaptbookConfiguration, create_initial_confi
 from adaptbook.workspace import BookWorkspaceInitializer
 
 
-def test_reads_back_configuration_written_by_workspace(tmp_path: Path) -> None:
+def test_reads_back_configuration_written_by_workspace(
+    tmp_path: Path, blank_pdf: Callable[[Path], Path]
+) -> None:
     """Garante que o YAML em português volta ao modelo sem perda."""
 
-    source_pdf = tmp_path / "livro.pdf"
-    source_pdf.write_bytes(b"%PDF-1.4")
+    source_pdf = blank_pdf(tmp_path / "livro.pdf")
     workspace = BookWorkspaceInitializer(clock=_fixed_clock).initialize(source_pdf)
 
     contents = yaml.safe_load(workspace.configuration_path.read_text(encoding="utf-8"))
