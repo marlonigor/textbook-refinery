@@ -36,5 +36,26 @@ def test_rejects_unknown_configuration_key() -> None:
         AdaptbookConfiguration.model_validate(contents)
 
 
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("livro", "nivel", "A3"),
+        ("livro", "idioma_alvo", "ru"),
+        ("livro", "paginas_gabarito", [0]),
+        ("modelo", "temperatura_geracao", 3.5),
+        ("modelo", "simultaneas", 0),
+        ("modelo", "simultaneas", 500),
+    ],
+)
+def test_rejects_out_of_range_values(section: str, field: str, value: object) -> None:
+    """Valores fora do domínio falham ao ler o YAML, com o nome do campo na mensagem."""
+
+    contents: dict[str, dict[str, object]] = {"livro": {"arquivo": "livro.pdf"}}
+    contents.setdefault(section, {})[field] = value
+
+    with pytest.raises(ValidationError, match=field):
+        AdaptbookConfiguration.model_validate(contents)
+
+
 def _fixed_clock() -> datetime:
     return datetime(2026, 12, 8, 12, 0, tzinfo=UTC)

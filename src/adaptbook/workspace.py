@@ -55,7 +55,7 @@ class BookWorkspaceInitializer:
 
         normalized_source = _validate_source_pdf(source_pdf)
         fingerprint = inspect_source_pdf(normalized_source)
-        workspace_root = _workspace_root(normalized_source)
+        workspace_root = _workspace_root(normalized_source, fingerprint.sha256)
         _assert_workspace_is_new(workspace_root)
         manifest = _manifest_contents(workspace_root, normalized_source, fingerprint, self._clock())
         _publish_workspace(workspace_root, lambda staging: _populate(staging, manifest))
@@ -140,12 +140,29 @@ def _assert_unchanged_source(source_pdf: Path, manifest: Mapping[str, object]) -
         return
     raise WorkspaceValidationError(
         f"PDF de origem alterado: recebido {source_pdf.name} com conteúdo diferente; "
-        "esperado o mesmo arquivo usado na criação da área. Crie uma nova área para o novo PDF."
+        "esperado o mesmo arquivo usado na criação da área. Salve o PDF novo com outro nome "
+        "para criar uma área separada."
     )
 
 
-def _workspace_root(source_pdf: Path) -> Path:
-    return source_pdf.parent / "trabalho" / _workspace_name(source_pdf.stem)
+def _workspace_root(source_pdf: Path, source_sha256: str) -> Path:
+    # "Espanhol A2.pdf" e "espanhol-a2.pdf" geram o mesmo nome; títulos em grego ou
+    # cirílico viram "livro". Se a pasta já pertence a outro PDF, o hash desempata.
+    trabalho = source_pdf.parent / "trabalho"
+    name = _workspace_name(source_pdf.stem)
+    candidate = trabalho / name
+    if not candidate.exists() or _workspace_belongs_to(candidate, source_pdf):
+        return candidate
+    return trabalho / f"{name}-{source_sha256[:8]}"
+
+
+def _workspace_belongs_to(workspace_root: Path, source_pdf: Path) -> bool:
+    try:
+        manifest = _read_manifest(workspace_root / _MANIFEST_FILE)
+        recorded_source = workspace_root / _manifest_text(manifest, "arquivo_origem")
+        return recorded_source.resolve() == source_pdf
+    except (OSError, WorkspaceValidationError):
+        return False
 
 
 def _workspace_name(book_stem: str) -> str:
