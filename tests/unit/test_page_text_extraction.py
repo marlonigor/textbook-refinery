@@ -39,7 +39,10 @@ def test_extracts_positioned_words_from_native_pdf(tmp_path: Path) -> None:
 
     source_pdf = _text_pdf(tmp_path)
 
-    pages = PdfPlumberTextReader().read_pages(source_pdf)
+    reader = PdfPlumberTextReader()
+    pages = tuple(reader.iter_pages(source_pdf))
+
+    assert reader.page_count(source_pdf) == 1
 
     assert len(pages) == 1
     assert pages[0].words[0].text == "Unidad"
@@ -106,7 +109,10 @@ def test_reports_unreadable_pdf_as_extraction_error(tmp_path: Path) -> None:
     source_pdf.write_bytes(b"isto nao e um pdf")
 
     with pytest.raises(PageMapExtractionError, match="PDF ilegível"):
-        PdfPlumberTextReader().read_pages(source_pdf)
+        tuple(PdfPlumberTextReader().iter_pages(source_pdf))
+
+    with pytest.raises(PageMapExtractionError, match="PDF ilegível"):
+        PdfPlumberTextReader().page_count(source_pdf)
 
 
 def test_reports_unreadable_pdf_during_ocr_rendering(tmp_path: Path) -> None:

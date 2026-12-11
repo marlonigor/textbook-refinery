@@ -1,12 +1,14 @@
 """Testes da geração local de mapas de páginas."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from pypdf import PdfWriter
 
 from adaptbook.page_map.extraction import ExtractedPdfPage
-from adaptbook.page_map.generation import PageMapGenerator
+from adaptbook.page_map.generation import PageMapCancelledError, PageMapGenerator
 from adaptbook.page_map.models import PositionedWord
 from adaptbook.workspace import BookWorkspace, BookWorkspaceInitializer
 
@@ -19,10 +21,15 @@ class FakePdfTextReader:
 
         self._pages = pages
 
-    def read_pages(self, source_pdf: Path) -> tuple[ExtractedPdfPage, ...]:
+    def page_count(self, source_pdf: Path) -> int:
+        """Informa o total preparado pelo cenário."""
+
+        return len(self._pages)
+
+    def iter_pages(self, source_pdf: Path) -> Iterator[ExtractedPdfPage]:
         """Devolve as páginas, sem depender do arquivo recebido."""
 
-        return self._pages
+        yield from self._pages
 
 
 class FakeOcrTextReader:
@@ -58,7 +65,7 @@ def test_generates_map_with_native_text_ocr_and_content_markers(tmp_path: Path) 
 
     document = json.loads(output_path.read_text(encoding="utf-8"))
     assert output_path == workspace.root / "02_mapa" / "mapa_paginas.json"
-    assert progress_updates == [(1, 2), (2, 2)]
+    assert progress_updates == [(0, 2), (1, 2), (2, 2)]
     assert ocr_reader.requested_pages == [2]
     assert document["resumo"] == {"atividades": 1, "gabaritos": 1, "transcricoes": 1, "unidades": 1}
     assert document["paginas"][0]["origem_texto"] == "pdf"
@@ -88,6 +95,29 @@ def test_keeps_page_coordinates_and_replaces_previous_map(tmp_path: Path) -> Non
         "y1": 34.0,
     }
     assert document["paginas"][0]["marcacoes"] == [{"rotulo": "Unit 3", "tipo": "unidade"}]
+
+
+def test_cancels_between_pages_without_writing_partial_map(tmp_path: Path) -> None:
+    """Cancelar no meio não grava mapa parcial nem consome as páginas seguintes."""
+
+    workspace = _workspace(tmp_path)
+    pages = tuple(_page(number, _words("Unit", str(number))) for number in (1, 2, 3))
+    progress_updates: list[tuple[int, int]] = []
+
+    def cancel_after_first_page() -> bool:
+        return len(progress_updates) >= 2
+
+    generator = PageMapGenerator(FakePdfTextReader(pages), FakeOcrTextReader({}))
+
+    with pytest.raises(PageMapCancelledError, match="página 2"):
+        generator.generate(
+            workspace,
+            lambda current, total: progress_updates.append((current, total)),
+            cancel_after_first_page,
+        )
+
+    assert progress_updates == [(0, 3), (1, 3)]
+    assert not (workspace.root / "02_mapa" / "mapa_paginas.json").exists()
 
 
 def _workspace(tmp_path: Path) -> BookWorkspace:
