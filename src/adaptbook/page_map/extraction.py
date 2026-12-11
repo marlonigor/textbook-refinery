@@ -1,10 +1,7 @@
 """Adaptadores de extração de texto nativo e OCR para páginas PDF."""
 
 import csv
-import os
-import shutil
-import subprocess
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,17 +10,16 @@ from typing import Protocol
 import pdfplumber
 import pypdfium2 as pdfium
 
+from adaptbook.errors import PageMapExtractionError as PageMapExtractionError
 from adaptbook.page_map.models import PositionedWord
 
 _OCR_LANGUAGES = "deu+eng+fra+ita+por+spa"
-ExecutableFinder = Callable[[str], str | None]
-
-
-class PageMapExtractionError(RuntimeError):
-    """Indica que uma página não pôde ser lida para compor o mapa.
-
-    Exemplo: ``raise PageMapExtractionError("PDF indisponível")``.
-    """
+# 300 DPI é a resolução indicada pelo Tesseract; 72 pontos PDF equivalem a uma polegada.
+_TARGET_DPI = 300
+_POINTS_PER_INCH = 72
+# Teto de pixels por página: um PDF com página gigante não pode esgotar a memória.
+# Uma página A4 a 300 DPI tem cerca de 8,7 milhões de pixels.
+MAX_RENDER_PIXELS = 40_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +109,9 @@ class TesseractOcrTextReader:
     def __init__(self, command_executor: OcrTsvCommandExecutor | None = None) -> None:
         """Usa o executor recebido para permitir testes sem o binário real."""
 
+        # Importação tardia evita ciclo: o módulo do Tesseract não depende deste.
+        from adaptbook.page_map.tesseract import TesseractOcrCommandExecutor
+
         self._command_executor = command_executor or TesseractOcrCommandExecutor()
 
     def read_words(self, source_pdf: Path, page: ExtractedPdfPage) -> tuple[PositionedWord, ...]:
@@ -121,55 +120,6 @@ class TesseractOcrTextReader:
         with _rasterized_page(source_pdf, page.number) as rasterized:
             tsv = self._command_executor.extract_tsv(rasterized.path, _OCR_LANGUAGES)
             return _ocr_words(tsv, page, rasterized.width, rasterized.height)
-
-
-class TesseractOcrCommandExecutor:
-    """Executa o binário Tesseract com tempo limite explícito.
-
-    Exemplo: ``TesseractOcrCommandExecutor().extract_tsv(Path("pagina.png"), "spa")``.
-    """
-
-    def __init__(
-        self,
-        executable: str | None = None,
-        timeout_seconds: int = 60,
-        tessdata_directory: Path | None = None,
-    ) -> None:
-        """Configura o binário e o tempo máximo seguro por página."""
-
-        self._executable = executable or _default_tesseract_executable()
-        self._timeout_seconds = timeout_seconds
-        self._tessdata_directory = tessdata_directory or _default_tessdata_directory()
-
-    def extract_tsv(self, image_path: Path, languages: str) -> str:
-        """Retorna o TSV do Tesseract ou uma falha acionável em português."""
-
-        try:
-            result = self._run_command(image_path, languages)
-        except FileNotFoundError as error:
-            raise _missing_tesseract_error(self._executable) from error
-        except subprocess.TimeoutExpired as error:
-            raise _ocr_timeout_error(image_path, self._timeout_seconds) from error
-        except OSError as error:
-            raise _ocr_launch_error(self._executable, error) from error
-        _raise_for_ocr_failure(result, image_path)
-        return result.stdout
-
-    def _run_command(self, image_path: Path, languages: str) -> subprocess.CompletedProcess[str]:
-        command = _tesseract_command(
-            self._executable,
-            image_path,
-            languages,
-            self._tessdata_directory,
-        )
-        return subprocess.run(
-            command,
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-            errors="replace",
-            timeout=self._timeout_seconds,
-        )
 
 
 @dataclass(slots=True)
@@ -186,6 +136,17 @@ class _RasterizedPage:
 
     def __exit__(self, exception_type: object, exception: object, traceback: object) -> None:
         self.directory.cleanup()
+
+
+def render_scale(width_points: float, height_points: float) -> float:
+    """Escolhe a escala de renderização: 300 DPI, limitada pelo teto de pixels.
+
+    Exemplo: ``render_scale(595, 842)``.
+    """
+
+    target_scale = _TARGET_DPI / _POINTS_PER_INCH
+    area_points = max(width_points * height_points, 1.0)
+    return min(target_scale, float((MAX_RENDER_PIXELS / area_points) ** 0.5))
 
 
 def _pdf_page(page: object, number: int) -> ExtractedPdfPage:
@@ -266,7 +227,7 @@ def _render_page_as_png(
 
 
 def _save_page_as_png(page: pdfium.PdfPage, image_path: Path) -> tuple[float, float]:
-    bitmap = page.render(scale=2)
+    bitmap = page.render(scale=render_scale(*page.get_size()))
     try:
         image = bitmap.to_pil()
         image.save(image_path, format="PNG")
@@ -332,78 +293,9 @@ def _ocr_confidence(record: Mapping[str, str | None]) -> float | None:
     return None if value < 0 else value
 
 
-def _missing_tesseract_error(executable: str) -> PageMapExtractionError:
-    message = (
-        f"OCR indisponível: recebido executável {executable!r}; "
-        "esperado Tesseract OCR 5.4.0 no PATH ou na instalação padrão do Windows."
-    )
-    return PageMapExtractionError(message)
-
-
 def _unreadable_pdf_error(source_pdf: Path, error: Exception) -> PageMapExtractionError:
     message = (
         f"PDF ilegível: recebido {source_pdf.name} ({type(error).__name__}); "
         "esperado PDF íntegro e sem senha. Abra o arquivo em um leitor de PDF para conferir."
     )
     return PageMapExtractionError(message)
-
-
-def _ocr_timeout_error(image_path: Path, timeout_seconds: int) -> PageMapExtractionError:
-    message = (
-        f"OCR excedeu o limite para {image_path.name}: recebido mais de {timeout_seconds} s; "
-        "esperado término dentro do limite. Feche outros programas e tente de novo."
-    )
-    return PageMapExtractionError(message)
-
-
-def _ocr_launch_error(executable: str, error: OSError) -> PageMapExtractionError:
-    message = (
-        f"OCR não iniciou: recebido {executable!r} ({error.strerror or type(error).__name__}); "
-        "esperado executável do Tesseract com permissão de execução."
-    )
-    return PageMapExtractionError(message)
-
-
-def _default_tesseract_executable() -> str:
-    program_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-    return _resolve_tesseract_executable(shutil.which, program_files)
-
-
-def _resolve_tesseract_executable(executable_finder: ExecutableFinder, program_files: Path) -> str:
-    command_path = executable_finder("tesseract")
-    if command_path is not None:
-        return command_path
-    standard_path = program_files / "Tesseract-OCR" / "tesseract.exe"
-    return str(standard_path) if standard_path.is_file() else "tesseract"
-
-
-def _default_tessdata_directory() -> Path | None:
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if local_app_data is None:
-        return None
-    candidate = Path(local_app_data) / "Adaptbook" / "tessdata"
-    return candidate if candidate.is_dir() else None
-
-
-def _tesseract_command(
-    executable: str,
-    image_path: Path,
-    languages: str,
-    tessdata_directory: Path | None,
-) -> tuple[str, ...]:
-    command = (executable, str(image_path), "stdout", "--psm", "6", "--oem", "1")
-    tessdata_option = (
-        () if tessdata_directory is None else ("--tessdata-dir", str(tessdata_directory))
-    )
-    return (*command, *tessdata_option, "-l", languages, "-c", "tessedit_create_tsv=1")
-
-
-def _raise_for_ocr_failure(result: subprocess.CompletedProcess[str], image_path: Path) -> None:
-    if result.returncode == 0:
-        return
-    received_error = result.stderr.strip() or "sem detalhes"
-    message = (
-        f"OCR falhou para {image_path.name}: recebido {received_error!r}; "
-        "esperado TSV do Tesseract."
-    )
-    raise PageMapExtractionError(message)

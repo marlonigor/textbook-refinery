@@ -19,3 +19,10 @@ class WorkspaceAlreadyExistsError(WorkspaceValidationError):
     def __init__(self, message: str, workspace_root: Path) -> None:
         super().__init__(message)
         self.workspace_root = workspace_root
+
+
+class PageMapExtractionError(RuntimeError):
+    """Indica que uma página não pôde ser lida para compor o mapa.
+
+    Exemplo: ``raise PageMapExtractionError("PDF indisponível")``.
+    """

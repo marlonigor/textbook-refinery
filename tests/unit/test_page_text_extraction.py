@@ -8,13 +8,18 @@ from pypdf import PageObject, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from adaptbook.page_map.extraction import (
+    MAX_RENDER_PIXELS,
     ExtractedPdfPage,
     PageMapExtractionError,
     PdfPlumberTextReader,
-    TesseractOcrCommandExecutor,
     TesseractOcrTextReader,
-    _resolve_tesseract_executable,
+    render_scale,
+)
+from adaptbook.page_map.tesseract import (
+    TesseractOcrCommandExecutor,
     _tesseract_command,
+    assert_supported_version,
+    resolve_tesseract_executable,
 )
 
 
@@ -62,8 +67,10 @@ def test_extracts_positioned_words_from_rendered_page_with_ocr(tmp_path: Path) -
     assert command_executor.called_with[0][1] == "deu+eng+fra+ita+por+spa"
     assert words[0].text == "Unidad"
     assert words[0].confidence == 91.0
-    assert words[0].x0 == 10.0
-    assert words[0].y0 == 20.0
+    # O bitmap tem largura inteira; a conversão volta para pontos com arredondamento.
+    pixels_per_point = render_scale(200.0, 300.0)
+    assert words[0].x0 == pytest.approx(20 / pixels_per_point, rel=0.01)
+    assert words[0].y0 == pytest.approx(40 / pixels_per_point, rel=0.01)
 
 
 def test_reports_missing_tesseract_with_installation_hint(tmp_path: Path) -> None:
@@ -82,7 +89,7 @@ def test_finds_standard_windows_installation_when_path_is_not_configured(tmp_pat
     executable.parent.mkdir()
     executable.write_bytes(b"binario de teste")
 
-    resolved_path = _resolve_tesseract_executable(lambda _: None, tmp_path)
+    resolved_path = resolve_tesseract_executable(lambda _: None, tmp_path, tmp_path / "outra")
 
     assert resolved_path == str(executable)
 
@@ -135,7 +142,7 @@ def test_reports_ocr_timeout_as_extraction_error(
         raise subprocess.TimeoutExpired("tesseract", 60)
 
     monkeypatch.setattr(subprocess, "run", expire)
-    command_executor = TesseractOcrCommandExecutor(executable="tesseract")
+    command_executor = TesseractOcrCommandExecutor(executable="tesseract", verify_version=False)
 
     with pytest.raises(PageMapExtractionError, match="OCR excedeu o limite"):
         command_executor.extract_tsv(tmp_path / "pagina.png", "eng")
@@ -150,10 +157,83 @@ def test_reports_ocr_permission_failure_as_extraction_error(
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(subprocess, "run", deny)
-    command_executor = TesseractOcrCommandExecutor(executable="tesseract")
+    command_executor = TesseractOcrCommandExecutor(executable="tesseract", verify_version=False)
 
     with pytest.raises(PageMapExtractionError, match="OCR não iniciou"):
         command_executor.extract_tsv(tmp_path / "pagina.png", "eng")
+
+
+def test_ignores_tesseract_planted_in_current_folder(tmp_path: Path) -> None:
+    """Um tesseract.exe ao lado do PDF não substitui o motor instalado."""
+
+    planted = tmp_path / "tesseract.exe"
+    planted.write_bytes(b"binario suspeito")
+
+    resolved_path = resolve_tesseract_executable(
+        lambda _: str(planted), tmp_path / "Program Files", tmp_path
+    )
+
+    assert resolved_path is None
+
+
+def test_reports_missing_tesseract_only_when_ocr_is_needed(tmp_path: Path) -> None:
+    """Sem Tesseract, PDFs digitais seguem funcionando; o erro surge só no OCR."""
+
+    command_executor = TesseractOcrCommandExecutor(executable=None)
+    command_executor._executable = None
+
+    with pytest.raises(PageMapExtractionError, match="OCR indisponível"):
+        command_executor.extract_tsv(tmp_path / "pagina.png", "eng")
+
+
+@pytest.mark.parametrize(
+    "output",
+    ["tesseract v5.4.0.20240606", "tesseract 5.3.4\n leptonica-1.82.0"],
+)
+def test_accepts_tesseract_five(output: str) -> None:
+    assert_supported_version(output, "tesseract.exe")
+
+
+@pytest.mark.parametrize("output", ["tesseract 4.1.1", "programa qualquer"])
+def test_rejects_old_or_unknown_tesseract(output: str) -> None:
+    with pytest.raises(PageMapExtractionError, match="Tesseract incompatível"):
+        assert_supported_version(output, "tesseract.exe")
+
+
+def test_checks_version_once_before_first_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command: tuple[str, ...], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        stdout = "tesseract v5.4.0" if command[-1] == "--version" else "level\ttext\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    command_executor = TesseractOcrCommandExecutor(executable="tesseract")
+
+    command_executor.extract_tsv(tmp_path / "a.png", "eng")
+    command_executor.extract_tsv(tmp_path / "b.png", "eng")
+
+    assert [command[-1] for command in calls].count("--version") == 1
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "expected_dpi"),
+    [(595.0, 842.0, 300.0), (14400.0, 14400.0, None)],
+)
+def test_render_scale_targets_300_dpi_and_caps_pixels(
+    width: float, height: float, expected_dpi: float | None
+) -> None:
+    """Página A4 sai a 300 DPI; página gigante fica abaixo do teto de pixels."""
+
+    scale = render_scale(width, height)
+
+    if expected_dpi is not None:
+        assert scale * 72 == pytest.approx(expected_dpi)
+    assert (width * scale) * (height * scale) <= MAX_RENDER_PIXELS * 1.0001
 
 
 def _text_pdf(tmp_path: Path) -> Path:
