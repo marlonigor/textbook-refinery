@@ -1,0 +1,10 @@
+# Decisões de arquitetura
+
+Cada ADR registra uma decisão aceita e o motivo. A numeração acompanha a ordem do planejamento original. Números ausentes são decisões ainda não escritas.
+
+| ADR | Decisão | Status |
+| --- | --- | --- |
+| [0002](0002-bibliotecas-pdf-permissivas.md) | Bibliotecas PDF permissivas (pdfplumber, pypdf, pypdfium2) | Aceito |
+| [0011](0011-interface-desktop-testavel.md) | Interface desktop testável por etapa, em Tkinter | Aceito |
+| [0012](0012-ocr-local-para-paginas-escaneadas.md) | OCR local com Tesseract 5.4 | Aceito |
+| [0013](0013-contrato-seguro-para-modelos.md) | Contrato seguro para chamadas a modelos | Proposto |
