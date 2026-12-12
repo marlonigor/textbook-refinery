@@ -94,7 +94,12 @@ def test_keeps_page_coordinates_and_replaces_previous_map(tmp_path: Path) -> Non
         "y0": 20.0,
         "y1": 34.0,
     }
-    assert document["paginas"][0]["marcacoes"] == [{"rotulo": "Unit 3", "tipo": "unidade"}]
+    unit_box = {"x0": 10.0, "x1": 84.0, "y0": 20.0, "y1": 34.0}
+    assert document["paginas"][0]["marcacoes"] == [
+        {"caixa": unit_box, "rotulo": "Unit 3", "tipo": "unidade"}
+    ]
+    assert document["paginas"][0]["imagens"] == []
+    assert document["versao_esquema"] == 2
 
 
 def test_cancels_between_pages_without_writing_partial_map(tmp_path: Path) -> None:

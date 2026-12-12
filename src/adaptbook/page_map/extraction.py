@@ -1,6 +1,7 @@
 """Adaptadores de extração de texto nativo e OCR para páginas PDF."""
 
 import csv
+import hashlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +12,7 @@ import pdfplumber
 import pypdfium2 as pdfium
 
 from adaptbook.errors import PageMapExtractionError as PageMapExtractionError
-from adaptbook.page_map.models import PositionedWord
+from adaptbook.page_map.models import PageBox, PageImage, PositionedWord
 
 _OCR_LANGUAGES = "deu+eng+fra+ita+por+spa"
 # 300 DPI é a resolução indicada pelo Tesseract; 72 pontos PDF equivalem a uma polegada.
@@ -33,6 +34,7 @@ class ExtractedPdfPage:
     width: float
     height: float
     words: tuple[PositionedWord, ...]
+    images: tuple[PageImage, ...] = ()
 
 
 class PdfTextReader(Protocol):
@@ -153,7 +155,51 @@ def _pdf_page(page: object, number: int) -> ExtractedPdfPage:
     page_width = _page_dimension(page, "width")
     page_height = _page_dimension(page, "height")
     raw_words = _page_words(page)
-    return ExtractedPdfPage(number, page_width, page_height, _pdf_words(raw_words))
+    images = _page_images(page, page_width, page_height)
+    return ExtractedPdfPage(number, page_width, page_height, _pdf_words(raw_words), images)
+
+
+def _page_images(page: object, width: float, height: float) -> tuple[PageImage, ...]:
+    raw_images = getattr(page, "images", None)
+    if not isinstance(raw_images, list):
+        return ()
+    return tuple(
+        image
+        for raw_image in raw_images
+        if isinstance(raw_image, Mapping)
+        and (image := _pdf_image(raw_image, width, height)) is not None
+    )
+
+
+def _pdf_image(raw_image: Mapping[str, object], width: float, height: float) -> PageImage | None:
+    contents = _image_bytes(raw_image.get("stream"))
+    if contents is None:
+        return None
+    # Imagens podem vazar da página; a caixa gravada fica sempre dentro dela.
+    box = PageBox(
+        _clamp(_number(raw_image, "x0"), width),
+        _clamp(_number(raw_image, "top"), height),
+        _clamp(_number(raw_image, "x1"), width),
+        _clamp(_number(raw_image, "bottom"), height),
+    )
+    return PageImage(box, hashlib.sha256(contents).hexdigest())
+
+
+def _image_bytes(stream: object) -> bytes | None:
+    for method_name in ("get_data", "get_rawdata"):
+        method = getattr(stream, method_name, None)
+        try:
+            contents = method() if callable(method) else None
+        except Exception:
+            # Filtros sem suporte no pdfminer falham ao decodificar; o bruto também identifica.
+            continue
+        if isinstance(contents, bytes) and contents:
+            return contents
+    return None
+
+
+def _clamp(value: float, limit: float) -> float:
+    return min(max(value, 0.0), limit)
 
 
 def _page_dimension(page: object, name: str) -> float:

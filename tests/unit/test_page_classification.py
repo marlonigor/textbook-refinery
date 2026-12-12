@@ -3,7 +3,7 @@
 import pytest
 
 from adaptbook.page_map.classification import classify_page
-from adaptbook.page_map.models import MarkerType, PositionedWord
+from adaptbook.page_map.models import MarkerType, PageBox, PositionedWord
 
 
 @pytest.mark.parametrize(
@@ -83,3 +83,21 @@ def _words(text: str) -> tuple[PositionedWord, ...]:
         PositionedWord(token, index, 0, index + 1, 1, None)
         for index, token in enumerate(text.split())
     )
+
+
+def test_marker_box_covers_only_the_matched_words() -> None:
+    """A caixa da marcação vai do rótulo ao número, sem o resto da linha."""
+
+    markers = classify_page(_words("Read the text Exercício 2 and answer"))
+
+    assert [(marker.label, marker.box) for marker in markers] == [
+        ("Exercicio 2", PageBox(3, 0, 5, 1))
+    ]
+
+
+def test_repeated_label_keeps_first_position() -> None:
+    """Um rótulo repetido na página fica com a caixa da primeira ocorrência."""
+
+    markers = classify_page(_words("Unit 1 review Unit 1"))
+
+    assert [marker.box.x0 for marker in markers] == [0]
