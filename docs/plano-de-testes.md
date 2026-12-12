@@ -25,3 +25,17 @@ nativa, o fallback de OCR por TSV, a conversão de pixels para pontos PDF e a
 classificação inicial de unidades, atividades, transcrições e gabaritos. Os
 testes de integração confirmam o comando `adaptbook map`, e a interface mostra
 o progresso por página e a conclusão da etapa.
+
+## Marco 3 — auditoria de dependências
+
+Um livro sintético gerado nos testes (`tests/synthetic_book.py`) traz atividades
+nos seis idiomas do MVP, com dependências de áudio, vídeo, link e aplicativo,
+atividades resolvíveis com o PDF e uma página de transcrições. Cada atividade
+carrega a resposta esperada, que serve de verdade anotada para medir a detecção.
+
+Os testes unitários validam o contrato de `auditoria.json`: chaves
+desconhecidas, ids duplicados, atividade dependente sem evidência e transcrição
+ligada a uma dependência que não é de áudio nem de vídeo são recusados. Os
+testes golden medem recall e falsos positivos nos dois livros reais quando a
+variável de ambiente aponta para eles.
+
