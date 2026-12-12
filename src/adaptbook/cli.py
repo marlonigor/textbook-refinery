@@ -5,8 +5,9 @@ from typing import Annotated
 
 import typer
 
-from adaptbook.audit.generation import AuditGenerator
+from adaptbook.audit.generation import AuditGenerator, import_review
 from adaptbook.audit.models import AuditDocument
+from adaptbook.audit.review import REVIEW_SHEET, ReviewError
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
 from adaptbook.page_map.reading import PageMapReadError
@@ -72,10 +73,11 @@ def audit(
     try:
         workspace = BookWorkspaceLoader().load(workspace_root)
         output_path = AuditGenerator().generate(workspace, _report_audit_progress)
-    except (OSError, PageMapReadError, WorkspaceValidationError) as error:
+    except (OSError, PageMapReadError, ReviewError, WorkspaceValidationError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=2) from error
     typer.echo(f"Auditoria criada: {output_path}")
+    typer.echo(f"Planilha de revisão: {output_path.with_name(REVIEW_SHEET)}")
     typer.echo(_audit_summary(output_path))
 
 
@@ -90,6 +92,26 @@ def _audit_summary(output_path: Path) -> str:
 
 def _report_audit_progress(current_page: int, total_pages: int) -> None:
     typer.echo(f"Auditando página {current_page} de {total_pages}...")
+
+
+@app.command()
+def review(
+    workspace_root: Annotated[Path, typer.Argument(help="Pasta de trabalho do livro.")],
+) -> None:
+    """Importa as decisões da planilha e refaz a auditoria com os rótulos de ícone.
+
+    Exemplo: ``adaptbook review trabalho/livro``.
+    """
+
+    try:
+        workspace = BookWorkspaceLoader().load(workspace_root)
+        decisions = import_review(workspace)
+        output_path = AuditGenerator().generate(workspace)
+    except (OSError, PageMapReadError, ReviewError, WorkspaceValidationError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=2) from error
+    typer.echo(f"Revisão gravada: {decisions}")
+    typer.echo(_audit_summary(output_path))
 
 
 @app.command()

@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Mapping
 
-from adaptbook.audit.models import DependencyKind, IconGroup
+from adaptbook.audit.models import IconGroup, IconLabel
 from adaptbook.page_map.models import MappedPage, PageImage
 
 # Um ícone aparece em várias atividades; ilustração única não interessa aqui.
@@ -14,7 +14,7 @@ _MAX_ICON_AREA_SHARE = 0.02
 
 # ``kinds`` traz o rótulo que a pessoa deu a cada ícone, pelo SHA-256.
 def group_icons(
-    pages: tuple[MappedPage, ...], kinds: Mapping[str, DependencyKind | None] | None = None
+    pages: tuple[MappedPage, ...], kinds: Mapping[str, IconLabel] | None = None
 ) -> tuple[IconGroup, ...]:
     """Cria um grupo por imagem pequena repetida, na ordem em que aparece.
 

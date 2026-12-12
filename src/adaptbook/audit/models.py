@@ -30,6 +30,8 @@ class DependencyKind(StrEnum):
 
 
 _MEDIA = frozenset({DependencyKind.AUDIO, DependencyKind.VIDEO})
+# Rótulo de ícone: um recurso, ou "nenhum" quando o ícone é só decorativo.
+IconLabel = DependencyKind | Literal["nenhum"]
 
 
 class Confidence(StrEnum):
@@ -129,7 +131,8 @@ class TranscriptLink(BaseModel):
 class IconGroup(BaseModel):
     """Imagem que se repete pelo livro, como o fone que marca as faixas.
 
-    ``kind`` vazio quer dizer que a pessoa ainda não disse o que o ícone indica.
+    ``kind`` vazio quer dizer que a pessoa ainda não disse o que o ícone indica;
+    ``"nenhum"`` quer dizer que o ícone não indica recurso externo.
 
     Exemplo: ``IconGroup(id="icone-01", sha256="9f86...", ocorrencias=40, pagina_exemplo=3)``.
     """
@@ -140,7 +143,7 @@ class IconGroup(BaseModel):
     sha256: str = Field(pattern=_SHA256)
     occurrences: PositiveInt = Field(alias="ocorrencias")
     example_page: PositiveInt = Field(alias="pagina_exemplo")
-    kind: DependencyKind | None = Field(default=None, alias="tipo")
+    kind: IconLabel | None = Field(default=None, alias="tipo")
 
 
 class AuditedActivity(BaseModel):

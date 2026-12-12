@@ -6,7 +6,15 @@ from pathlib import Path
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
 from adaptbook.audit.models import AuditDocument, AuditedActivity, BoundingBox, IconGroup
+from adaptbook.audit.review import (
+    REVIEW_SHEET,
+    ReviewDocument,
+    ReviewError,
+    read_review,
+    write_review,
+)
 from adaptbook.audit.segmentation import ActivitySegment, segment_page
+from adaptbook.audit.spreadsheet import export_sheet, import_sheet
 from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index, find_transcript
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
@@ -42,20 +50,42 @@ class AuditGenerator:
         """Lê o mapa v2, audita página a página e grava o JSON de uma vez."""
 
         page_map = load_page_map(workspace.root / "02_mapa" / "mapa_paginas.json")
-        skipped, groups = _answer_key_pages(workspace), group_icons(page_map.pages)
+        folder, review = _review(workspace)
+        skipped, groups = _answer_key_pages(workspace), group_icons(page_map.pages, review.icons)
         index, activities = build_transcript_index(page_map.pages), list[AuditedActivity]()
         for page in page_map.pages:
             _raise_if_cancelled(cancel_requested, page.number)
             activities.extend(_audit_page(page, skipped, groups, index))
             _report(progress, page.number, len(page_map.pages))
         document = _document(page_map.source_file_name, activities, groups)
-        return _write(workspace.root / AUDIT_FOLDER, document)
+        output_path = _write(folder, document)
+        export_sheet(document, review, folder / REVIEW_SHEET)
+        return output_path
+
+
+def import_review(workspace: BookWorkspace) -> Path:
+    """Lê ``revisao.xlsx`` e grava as decisões em ``revisao.json``.
+
+    Exemplo: ``import_review(workspace)``.
+    """
+
+    folder = workspace.root / AUDIT_FOLDER
+    audit_path = folder / AUDIT_FILE
+    if not audit_path.exists():
+        raise ReviewError(f"Auditoria não encontrada em {audit_path}. Rode o audit antes.")
+    document = AuditDocument.model_validate_json(audit_path.read_text(encoding="utf-8"))
+    return write_review(folder, import_sheet(folder / REVIEW_SHEET, document))
 
 
 def _document(
     source: str, activities: list[AuditedActivity], groups: tuple[IconGroup, ...]
 ) -> AuditDocument:
     return AuditDocument(arquivo_origem=source, atividades=tuple(activities), grupos_icones=groups)
+
+
+def _review(workspace: BookWorkspace) -> tuple[Path, ReviewDocument]:
+    folder = workspace.root / AUDIT_FOLDER
+    return folder, read_review(folder)
 
 
 def _answer_key_pages(workspace: BookWorkspace) -> set[int]:
