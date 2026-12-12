@@ -34,6 +34,7 @@ Para continuar um livro depois de fechar o programa, use **Abrir livro iniciado*
 .\.venv\Scripts\adaptbook.exe init "C:\Livros\espanhol-a2.pdf"
 .\.venv\Scripts\adaptbook.exe map "C:\Livros\trabalho\espanhol-a2"
 .\.venv\Scripts\adaptbook.exe audit "C:\Livros\trabalho\espanhol-a2"
+.\.venv\Scripts\adaptbook.exe review "C:\Livros\trabalho\espanhol-a2"
 ```
 
 O `audit` lê o mapa e grava `03_auditoria/auditoria.json`, com cada atividade
@@ -42,6 +43,14 @@ detectado (áudio, vídeo, link ou aplicativo), a evidência na página e a
 transcrição original, quando existe. Tudo roda localmente, sem modelo de
 linguagem (ADR-0014). Mapas gerados antes desta versão precisam ser refeitos
 com `map`. Páginas listadas em `paginas_gabarito` no `config.yaml` ficam de fora.
+
+O `audit` também grava `03_auditoria/revisao.xlsx`. Na aba **Atividades**,
+escolha a decisão de cada linha (`adaptar`, `manter` ou `ignorar`) e anote o que
+quiser em `observacao`. Na aba **Icones**, diga o que cada ícone repetido indica
+(`audio`, `video`, `link`, `app` ou `nenhum`): uma vez por livro basta. Salve,
+feche o Excel e rode `review`. Ele grava as decisões em `revisao.json` e refaz a
+auditoria com os rótulos de ícone. Rodar `audit` de novo preserva tudo que você
+já decidiu.
 
 ## Verificação do projeto
 

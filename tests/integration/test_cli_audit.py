@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import yaml
+from openpyxl import load_workbook
 from synthetic_book import write_synthetic_book
 from typer.testing import CliRunner
 
@@ -76,3 +77,56 @@ def test_reports_invalid_configuration(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "config.yaml inválido" in result.stderr
+
+
+def _label_icon(workspace: Path, label: str) -> None:
+    sheet_path = workspace / "03_auditoria" / "revisao.xlsx"
+    workbook = load_workbook(sheet_path)
+    workbook["Icones"]["E2"] = label
+    workbook["Atividades"]["K2"] = "conferido"
+    workbook.save(sheet_path)
+
+
+def _statuses(workspace: Path) -> dict[str, str]:
+    audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
+    return {activity["id"]: activity["status"] for activity in audit["atividades"]}
+
+
+def test_review_applies_icon_label_and_keeps_notes(tmp_path: Path) -> None:
+    """Rotular o ícone como áudio na planilha resolve a atividade só com ícone."""
+
+    workspace = _mapped_workspace(tmp_path)
+    CliRunner().invoke(app, ["audit", str(workspace)])
+    _label_icon(workspace, "audio")
+
+    result = CliRunner().invoke(app, ["review", str(workspace)])
+
+    assert result.exit_code == 0, result.stderr
+    assert _statuses(workspace)["p005-a03"] == "dependente"
+    assert "7 dependentes, 0 para revisar" in result.stdout
+    sheet = load_workbook(workspace / "03_auditoria" / "revisao.xlsx")
+    assert sheet["Atividades"]["K2"].value == "conferido"
+    assert sheet["Icones"]["E2"].value == "audio"
+
+
+def test_icon_marked_as_none_clears_review(tmp_path: Path) -> None:
+    """Ícone decorativo marcado como "nenhum" deixa a atividade resolvível."""
+
+    workspace = _mapped_workspace(tmp_path)
+    CliRunner().invoke(app, ["audit", str(workspace)])
+    _label_icon(workspace, "nenhum")
+
+    CliRunner().invoke(app, ["review", str(workspace)])
+
+    assert _statuses(workspace)["p005-a03"] == "resolvivel"
+
+
+def test_review_needs_audit_first(tmp_path: Path) -> None:
+    """Sem auditoria, o review explica o passo que falta."""
+
+    workspace = _mapped_workspace(tmp_path)
+
+    result = CliRunner().invoke(app, ["review", str(workspace)])
+
+    assert result.exit_code == 2
+    assert "Rode o audit antes" in result.stderr

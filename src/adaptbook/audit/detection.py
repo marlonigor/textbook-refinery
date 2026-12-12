@@ -119,7 +119,7 @@ def _icon_signals(found: list[IconGroup], segment: ActivitySegment) -> Iterator[
     by_hash = {group.sha256: group for group in found}
     for image in segment.images:
         group = by_hash.get(image.sha256)
-        if group is not None and group.kind is not None:
+        if group is not None and isinstance(group.kind, DependencyKind):
             evidence = Evidence(sinal=SignalKind.ICON, texto=group.id, caixa=_box(image.box))
             yield _Signal(group.kind, Confidence.HIGH, evidence)
 
