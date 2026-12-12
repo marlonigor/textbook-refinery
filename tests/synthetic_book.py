@@ -38,6 +38,7 @@ class SyntheticActivity:
     instruction: str
     expected: DependencyKind | None
     icon: bool = False
+    inline: bool = False
 
 
 _AUDIO = DependencyKind.AUDIO
@@ -78,6 +79,8 @@ SYNTHETIC_PAGES: tuple[tuple[SyntheticActivity, ...], ...] = (
         SyntheticActivity("fr", "Exercice Il", "Cochez ('écouter, lire) puis (écouter).", _AUDIO),
         SyntheticActivity("fr", "Activité L", "Répondez aux questions. 90.82", _AUDIO),
         SyntheticActivity("fr", "Exercise5", "Watch the clip at 15.00", DependencyKind.VIDEO),
+        # Subtítulo com letra na mesma linha da pergunta, e outra atividade citada no texto.
+        SyntheticActivity("fr", "C.", "How are you? Voir exercise D.", None, inline=True),
     ),
 )
 # A faixa 3 do português fica sem transcrição de propósito.
@@ -119,7 +122,9 @@ def write_synthetic_book(path: Path) -> Path:
     return path
 
 
-def _activity_lines(activity: SyntheticActivity) -> tuple[str, str]:
+def _activity_lines(activity: SyntheticActivity) -> tuple[str, ...]:
+    if activity.inline:
+        return (f"{activity.label} {activity.instruction}",)
     return activity.label, activity.instruction
 
 

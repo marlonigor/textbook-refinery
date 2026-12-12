@@ -37,7 +37,7 @@ def _segments(pages: tuple[MappedPage, ...]) -> list[ActivitySegment]:
 
 
 def test_matches_annotated_truth_once_icon_is_labeled(tmp_path: Path) -> None:
-    """Com o ícone rotulado como áudio, todas as 16 atividades saem certas."""
+    """Com o ícone rotulado como áudio, todas as 17 atividades saem certas."""
 
     pages = _pages(tmp_path)
     sha = group_icons(pages)[0].sha256

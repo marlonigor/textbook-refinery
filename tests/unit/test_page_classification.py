@@ -92,7 +92,7 @@ def _words(text: str) -> tuple[PositionedWord, ...]:
 def test_marker_box_covers_only_the_matched_words() -> None:
     """A caixa da marcação vai do rótulo ao número, sem o resto da linha."""
 
-    markers = classify_page(_words("Read the text Exercício 2 and answer"))
+    markers = classify_page(_words("Read the text. Exercício 2 and answer"))
 
     assert [(marker.label, marker.box) for marker in markers] == [
         ("Exercicio 2", PageBox(3, 0, 5, 1))
@@ -114,3 +114,51 @@ def test_ignores_markers_inside_web_or_mail_address(text: str) -> None:
     """Endereços com "unite1" ou "lektion3" não viram título de unidade."""
 
     assert classify_page(_words(text)) == ()
+
+
+@pytest.mark.parametrize("text", ["Read this exercise2: it helps", "Voir exercise D pour la suite"])
+def test_ignores_activity_cited_mid_sentence(text: str) -> None:
+    """Atividade citada no meio da frase não abre bloco novo."""
+
+    assert classify_page(_words(text)) == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "label"), [("Exercice M", "Exercice M"), ("Exercise D", "Exercise D")]
+)
+def test_accepts_single_letter_after_activity_word(text: str, label: str) -> None:
+    """Letra solta vale como número: o livro usa "exercise D" e o OCR troca II por M."""
+
+    assert [marker.label for marker in classify_page(_words(text))] == [label]
+
+
+def _lines(*lines: str) -> tuple[PositionedWord, ...]:
+    return tuple(
+        PositionedWord(token, index, row * 2, index + 1, row * 2 + 1, None)
+        for row, line in enumerate(lines)
+        for index, token in enumerate(line.split())
+    )
+
+
+def test_lettered_subtitle_at_line_start_opens_activity() -> None:
+    """ "A. What's your name?" no começo da linha vira a atividade A."""
+
+    markers = classify_page(
+        _lines("Questions et réponses", "A. What's your name?", "1. Je m'appelle")
+    )
+
+    assert [(marker.kind, marker.label) for marker in markers] == [(MarkerType.ACTIVITY, "A")]
+
+
+def test_ignores_lettered_token_inside_sentence_or_alone() -> None:
+    """Inicial no meio da frase ou letra sozinha na linha não abrem atividade."""
+
+    assert classify_page(_lines("Signed by J. Smith today", "B.")) == ()
+
+
+def test_ignores_transcript_word_outside_page_heading() -> None:
+    """ "Transcription" no meio da página não faz a página virar transcrição."""
+
+    body = " ".join(f"palavra{index}" for index in range(20))
+
+    assert classify_page(_words(f"{body} Faites la transcription du dialogue")) == ()

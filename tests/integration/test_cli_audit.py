@@ -29,15 +29,15 @@ def test_audits_synthetic_book_end_to_end(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.stderr
     audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
     assert audit["resumo"] == {
-        "atividades": 16,
+        "atividades": 17,
         "dependentes": 8,
         "revisar": 2,
-        "resolviveis": 6,
+        "resolviveis": 7,
         "sem_transcricao": 5,
     }
     assert audit["grupos_icones"][0]["ocorrencias"] == 4
     assert "Auditando página 8 de 8..." in result.stdout
-    assert "16 atividades: 8 dependentes, 2 para revisar, 6 resolvíveis." in result.stdout
+    assert "17 atividades: 8 dependentes, 2 para revisar, 7 resolvíveis." in result.stdout
 
 
 def test_skips_answer_key_pages_from_configuration(tmp_path: Path) -> None:
@@ -140,8 +140,9 @@ def test_real_book_noise_reaches_sheet_clean(tmp_path: Path) -> None:
 
     sheet = load_workbook(workspace / "03_auditoria" / "revisao.xlsx")["Atividades"]
     rows = {row[0]: row for row in sheet.iter_rows(min_row=2, values_only=True)}
-    assert [rows[f"p007-a0{n}"][2:7] for n in (1, 2, 3)] == [
+    assert [rows[f"p007-a0{n}"][2:7] for n in (1, 2, 3, 4)] == [
         ("Exercice II", "dependente", "audio", "media", "écouter"),
         ("Activite I", "revisar", "audio", "baixa", "90.82"),
         ("Exercise 5", "dependente", "video", "media", "Watch | clip"),
+        ("C", "resolvivel", None, None, None),
     ]
