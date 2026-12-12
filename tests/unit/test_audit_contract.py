@@ -122,7 +122,7 @@ def test_rejects_transcript_for_link_only_activity() -> None:
 def test_rejects_duplicated_activity_ids() -> None:
     """Impede que duas atividades disputem a mesma linha da planilha."""
 
-    with pytest.raises(ValidationError, match="p012-a01"):
+    with pytest.raises(ValidationError, match="repetido: p012-a01"):
         AuditDocument.model_validate(_document(_activity(), _activity()))
 
 
@@ -140,4 +140,38 @@ def test_rejects_unknown_schema_version() -> None:
     contents["versao_esquema"] = 2
 
     with pytest.raises(ValidationError, match="versao_esquema"):
+        AuditDocument.model_validate(contents)
+
+
+def _icon_group(group_id: str = "icone-01") -> dict[str, Any]:
+    return {"id": group_id, "sha256": "a" * 64, "ocorrencias": 4, "pagina_exemplo": 1}
+
+
+def test_accepts_activity_pointing_to_known_icon_group() -> None:
+    """Uma atividade cita o grupo de ícone que apareceu no seu bloco."""
+
+    contents = _document(_activity(icones=["icone-01"]))
+    contents["grupos_icones"] = [_icon_group()]
+
+    document = AuditDocument.model_validate(contents)
+
+    assert document.icon_groups[0].kind is None
+    assert document.activities[0].icons == ("icone-01",)
+
+
+@pytest.mark.parametrize(
+    ("groups", "message"),
+    [
+        ([], "inexistente"),
+        ([_icon_group(), _icon_group()], "grupo de ícone repetido"),
+        ([{**_icon_group(), "sha256": "xyz"}], "sha256"),
+    ],
+)
+def test_rejects_broken_icon_groups(groups: list[dict[str, Any]], message: str) -> None:
+    """Recusa referência a grupo ausente, grupo repetido e hash malformado."""
+
+    contents = _document(_activity(icones=["icone-01"]))
+    contents["grupos_icones"] = groups
+
+    with pytest.raises(ValidationError, match=message):
         AuditDocument.model_validate(contents)

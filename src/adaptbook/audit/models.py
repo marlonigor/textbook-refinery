@@ -13,6 +13,8 @@ _CONTRACT = ConfigDict(
     serialize_by_alias=True,
 )
 _ACTIVITY_ID = r"^p\d{3,}-a\d{2,}$"
+_ICON_GROUP_ID = r"^icone-\d{2,}$"
+_SHA256 = r"^[0-9a-f]{64}$"
 
 
 class DependencyKind(StrEnum):
@@ -89,7 +91,7 @@ class BoundingBox(BaseModel):
 class Evidence(BaseModel):
     """Trecho da página que justifica uma dependência.
 
-    Exemplo: ``Evidence(signal=SignalKind.URL, text="www.exemplo.com", box=caixa)``.
+    Exemplo: ``Evidence(sinal=SignalKind.URL, texto="www.exemplo.com", caixa=caixa)``.
     """
 
     model_config = _CONTRACT
@@ -102,7 +104,7 @@ class Evidence(BaseModel):
 class Dependency(BaseModel):
     """Recurso externo detectado, com a confiança e as evidências.
 
-    Exemplo: ``Dependency(kind=DependencyKind.AUDIO, confidence=Confidence.HIGH, evidence=[...])``.
+    Exemplo: ``Dependency(tipo=DependencyKind.AUDIO, confianca=Confidence.HIGH, evidencias=(...))``.
     """
 
     model_config = _CONTRACT
@@ -115,7 +117,7 @@ class Dependency(BaseModel):
 class TranscriptLink(BaseModel):
     """Local da transcrição original que substitui o áudio ou o vídeo.
 
-    Exemplo: ``TranscriptLink(page=140, label="Track 1.05")``.
+    Exemplo: ``TranscriptLink(pagina=140, rotulo="Track 1.05")``.
     """
 
     model_config = _CONTRACT
@@ -124,10 +126,27 @@ class TranscriptLink(BaseModel):
     label: str = Field(alias="rotulo", min_length=1)
 
 
+class IconGroup(BaseModel):
+    """Imagem que se repete pelo livro, como o fone que marca as faixas.
+
+    ``kind`` vazio quer dizer que a pessoa ainda não disse o que o ícone indica.
+
+    Exemplo: ``IconGroup(id="icone-01", sha256="9f86...", ocorrencias=40, pagina_exemplo=3)``.
+    """
+
+    model_config = _CONTRACT
+
+    id: str = Field(pattern=_ICON_GROUP_ID)
+    sha256: str = Field(pattern=_SHA256)
+    occurrences: PositiveInt = Field(alias="ocorrencias")
+    example_page: PositiveInt = Field(alias="pagina_exemplo")
+    kind: DependencyKind | None = Field(default=None, alias="tipo")
+
+
 class AuditedActivity(BaseModel):
     """Uma atividade segmentada e a conclusão da auditoria sobre ela.
 
-    Exemplo: ``AuditedActivity(id="p012-a01", page=12, label="Exercise 1", ...)``.
+    Exemplo: ``AuditedActivity(id="p012-a01", pagina=12, rotulo="Exercise 1", ...)``.
     """
 
     model_config = _CONTRACT
@@ -139,6 +158,7 @@ class AuditedActivity(BaseModel):
     status: AuditStatus
     dependencies: tuple[Dependency, ...] = Field(alias="dependencias")
     transcript: TranscriptLink | None = Field(alias="transcricao")
+    icons: tuple[str, ...] = Field(default=(), alias="icones")
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
@@ -164,7 +184,7 @@ class AuditedActivity(BaseModel):
 class AuditDocument(BaseModel):
     """Resultado completo da auditoria de um livro.
 
-    Exemplo: ``AuditDocument(source_file_name="livro.pdf", activities=())``.
+    Exemplo: ``AuditDocument(arquivo_origem="livro.pdf", atividades=())``.
     """
 
     model_config = _CONTRACT
@@ -172,6 +192,7 @@ class AuditDocument(BaseModel):
     schema_version: Literal[1] = Field(default=1, alias="versao_esquema")
     source_file_name: str = Field(alias="arquivo_origem", min_length=1)
     activities: tuple[AuditedActivity, ...] = Field(alias="atividades")
+    icon_groups: tuple[IconGroup, ...] = Field(default=(), alias="grupos_icones")
 
     @model_validator(mode="before")
     @classmethod
@@ -182,12 +203,14 @@ class AuditDocument(BaseModel):
         return data
 
     @model_validator(mode="after")
-    def _check_unique_ids(self) -> Self:
-        seen: set[str] = set()
+    def _check_references(self) -> Self:
+        _assert_unique("id de atividade", [activity.id for activity in self.activities])
+        groups = [group.id for group in self.icon_groups]
+        _assert_unique("grupo de ícone", groups)
         for activity in self.activities:
-            if activity.id in seen:
-                raise ValueError(f"id de atividade repetido: {activity.id}")
-            seen.add(activity.id)
+            unknown = set(activity.icons) - set(groups)
+            if unknown:
+                raise ValueError(f"{activity.id}: grupo de ícone inexistente {sorted(unknown)}")
         return self
 
     @computed_field(alias="resumo")  # type: ignore[prop-decorator]
@@ -214,3 +237,11 @@ class AuditDocument(BaseModel):
                 for activity in self.activities
             ),
         }
+
+
+def _assert_unique(name: str, values: list[str]) -> None:
+    seen: set[str] = set()
+    for value in values:
+        if value in seen:
+            raise ValueError(f"{name} repetido: {value}")
+        seen.add(value)
