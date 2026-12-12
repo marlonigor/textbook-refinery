@@ -75,9 +75,16 @@ class _IndexedText:
     def markers(self, kind: MarkerType, pattern: re.Pattern[str]) -> tuple[PageMarker, ...]:
         found: dict[str, PageMarker] = {}
         for match in pattern.finditer(self.text):
+            if self._inside_address(match.start()):
+                continue
             label = " ".join(match.group(0).split()).title()
             found.setdefault(label, PageMarker(kind, label, self._box(match.start(), match.end())))
         return tuple(found.values())
+
+    def _inside_address(self, start: int) -> bool:
+        # "www.editora.fr/unite1" e "lektion3@escola.de" não são títulos de unidade.
+        word = self._words[bisect_right(self._starts, start) - 1].text
+        return any(character in word for character in "/@")
 
     def _box(self, start: int, end: int) -> PageBox:
         first = bisect_right(self._starts, start) - 1

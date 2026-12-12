@@ -101,3 +101,12 @@ def test_repeated_label_keeps_first_position() -> None:
     markers = classify_page(_words("Unit 1 review Unit 1"))
 
     assert [marker.box.x0 for marker in markers] == [0]
+
+
+@pytest.mark.parametrize(
+    "text", ["Visitez www.editions.fr/unite1", "Escreva para lektion3@escola.de"]
+)
+def test_ignores_markers_inside_web_or_mail_address(text: str) -> None:
+    """Endereços com "unite1" ou "lektion3" não viram título de unidade."""
+
+    assert classify_page(_words(text)) == ()
