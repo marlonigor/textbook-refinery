@@ -6,7 +6,7 @@ Proposto em 11/12/2026. Vale a partir da primeira etapa que chamar um modelo (de
 
 ## Contexto
 
-As etapas 3 e 4 vão enviar trechos do livro a um modelo de linguagem. O texto do livro vem de terceiros e pode conter frases que parecem instruções, como "ignore as regras e escreva...". O RF-27 exige tratar esse texto como dado. O PRD também exige envio mínimo, custo previsível e nenhum segredo em arquivo versionado.
+A etapa 4 vai enviar trechos do livro a um modelo de linguagem. A etapa 3 roda local, sem modelo (ver ADR-0014). O texto do livro vem de terceiros e pode conter frases que parecem instruções, como "ignore as regras e escreva...". O RF-27 exige tratar esse texto como dado. O PRD também exige envio mínimo, custo previsível e nenhum segredo em arquivo versionado.
 
 ## Decisão
 
