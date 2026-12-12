@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from adaptbook.audit.generation import AuditGenerator
 from adaptbook.gui.adapters import ThreadBackgroundRunner
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import BackgroundWork, DesktopApplicationDependencies, PageMapCreator
@@ -68,6 +69,11 @@ class FakeWorkspaceOpener:
         """Guarda o caminho solicitado pela interface."""
 
         self.opened_paths.append(workspace_path)
+
+    def open_file(self, file_path: Path) -> None:
+        """Guarda o arquivo solicitado pela interface."""
+
+        self.opened_paths.append(file_path)
 
 
 class FakePageMapCreator:
@@ -376,6 +382,7 @@ def _application(  # noqa: PLR0913
         notifier=notifier or FakeUserNotifier(),
         opener=opener or FakeWorkspaceOpener(),
         page_map_creator=page_map_creator or FakePageMapCreator(),
+        audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
     )
     return AdaptbookDesktopApplication(root, dependencies)

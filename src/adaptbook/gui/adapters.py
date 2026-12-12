@@ -74,6 +74,13 @@ class ExplorerWorkspaceOpener:
             raise OSError(message)
         subprocess.Popen(["explorer.exe", str(workspace_path)])
 
+    def open_file(self, file_path: Path) -> None:
+        """Abre o arquivo no programa padrão do Windows, como o Excel."""
+
+        if not file_path.is_file():
+            raise OSError(f"Arquivo indisponível: {file_path}. Rode a etapa que o gera.")
+        subprocess.Popen(["explorer.exe", str(file_path)])
+
 
 @dataclass(frozen=True, slots=True)
 class _Progress:
