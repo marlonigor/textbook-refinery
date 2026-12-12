@@ -50,6 +50,9 @@ class WorkspaceOpener(Protocol):
     def open_workspace(self, workspace_path: Path) -> None:
         """Abre a pasta de trabalho criada pela aplicação."""
 
+    def open_file(self, file_path: Path) -> None:
+        """Abre um arquivo gerado, como a planilha, no programa padrão."""
+
 
 class PageMapCreator(Protocol):
     """Define a geração de mapa para isolar a regra de negócio da tela.
@@ -96,4 +99,5 @@ class DesktopApplicationDependencies:
     notifier: UserNotifier
     opener: WorkspaceOpener
     page_map_creator: PageMapCreator
+    audit_creator: PageMapCreator
     runner: BackgroundRunner

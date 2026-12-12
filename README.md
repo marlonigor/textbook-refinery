@@ -26,6 +26,11 @@ Para páginas escaneadas, instale o Tesseract OCR 5.4.0 para Windows e os dados
 de idioma `deu`, `eng`, `fra`, `ita`, `por` e `spa`. O OCR roda localmente; o
 PDF não é enviado à internet. Consulte a [instalação oficial do Tesseract](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md).
 
+Com o mapa pronto, escolha **Auditar atividades**. A janela mostra quantas
+atividades dependem de áudio, vídeo, link ou aplicativo, quantas precisam de
+revisão e quantas já funcionam só com o PDF. **Abrir planilha** abre
+`03_auditoria/revisao.xlsx` no Excel para você conferir e decidir.
+
 Para continuar um livro depois de fechar o programa, use **Abrir livro iniciado** e escolha a pasta `trabalho/<nome-do-livro>/`. Selecionar de novo o mesmo PDF também reabre a área existente.
 
 ## Também pela linha de comando
