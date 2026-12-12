@@ -2,8 +2,16 @@
 
 import re
 import unicodedata
+from bisect import bisect_right
+from itertools import accumulate
 
-from adaptbook.page_map.models import MarkerType, PageMarker, PositionedWord
+from adaptbook.page_map.models import (
+    MarkerType,
+    PageBox,
+    PageMarker,
+    PositionedWord,
+    enclosing_box,
+)
 
 # Palavras já sem acento e em minúsculas, cobrindo os seis idiomas do MVP:
 # alemão, espanhol, francês, inglês, italiano e português.
@@ -39,31 +47,51 @@ _ANSWER_KEY_PATTERN = re.compile(rf"\b(?:{_ANSWER_KEY_WORDS})\b")
 def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
     """Classifica unidades, atividades, transcrições e gabaritos conhecidos.
 
+    Cada marcação traz a caixa das palavras que a formaram.
+
     Exemplo: ``classify_page((PositionedWord("Unit", 0, 0, 1, 1, None),))``.
     """
 
-    page_text = _normalized_text(words)
-    heading_text = _normalized_text(words[:_HEADING_WORD_COUNT])
+    page_text = _IndexedText(words)
+    heading_text = _IndexedText(words[:_HEADING_WORD_COUNT])
     markers = [
         marker
         for kind, pattern in _NUMBERED_PATTERNS
-        for marker in _markers(kind, pattern, page_text)
+        for marker in page_text.markers(kind, pattern)
     ]
-    markers.extend(_markers(MarkerType.ANSWER_KEY, _ANSWER_KEY_PATTERN, heading_text))
+    markers.extend(heading_text.markers(MarkerType.ANSWER_KEY, _ANSWER_KEY_PATTERN))
     return tuple(markers)
 
 
-def _normalized_text(words: tuple[PositionedWord, ...]) -> str:
-    text = " ".join(word.text for word in words).casefold()
+class _IndexedText:
+    """Texto normalizado da página que lembra a palavra de origem de cada trecho."""
+
+    def __init__(self, words: tuple[PositionedWord, ...]) -> None:
+        self._words = words
+        tokens = [_normalized(word.text) for word in words]
+        self._starts = list(accumulate((len(token) + 1 for token in tokens[:-1]), initial=0))
+        self.text = " ".join(tokens)
+
+    def markers(self, kind: MarkerType, pattern: re.Pattern[str]) -> tuple[PageMarker, ...]:
+        found: dict[str, PageMarker] = {}
+        for match in pattern.finditer(self.text):
+            label = " ".join(match.group(0).split()).title()
+            found.setdefault(label, PageMarker(kind, label, self._box(match.start(), match.end())))
+        return tuple(found.values())
+
+    def _box(self, start: int, end: int) -> PageBox:
+        first = bisect_right(self._starts, start) - 1
+        last = bisect_right(self._starts, end - 1) - 1
+        return enclosing_box(self._words[first : last + 1])
+
+
+def _normalized(text: str) -> str:
     return "".join(
-        character for character in unicodedata.normalize("NFKD", text) if not _is_mark(character)
+        character
+        for character in unicodedata.normalize("NFKD", text.casefold())
+        if not _is_mark(character)
     )
 
 
 def _is_mark(character: str) -> bool:
     return unicodedata.category(character) == "Mn"
-
-
-def _markers(kind: MarkerType, pattern: re.Pattern[str], text: str) -> tuple[PageMarker, ...]:
-    labels = tuple(" ".join(match.group(0).split()).title() for match in pattern.finditer(text))
-    return tuple(PageMarker(kind, label) for label in dict.fromkeys(labels))

@@ -82,7 +82,8 @@ def _raise_if_cancelled(cancel_requested: CancellationCheck | None, page_number:
 
 def _mapped_page(page: ExtractedPdfPage, source_pdf: Path, ocr_reader: OcrTextReader) -> MappedPage:
     words, origin = _page_words(page, source_pdf, ocr_reader)
-    return MappedPage(page.number, page.width, page.height, origin, words, classify_page(words))
+    markers = classify_page(words)
+    return MappedPage(page.number, page.width, page.height, origin, words, markers, page.images)
 
 
 def _page_words(

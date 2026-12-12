@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+# Versão 2: marcações com caixa e imagens com SHA-256, usadas pela auditoria.
+PAGE_MAP_SCHEMA_VERSION = 2
+
 
 class TextOrigin(StrEnum):
     """Identifica a fonte do texto registrado em uma página.
@@ -57,29 +60,86 @@ class PositionedWord:
 
 
 @dataclass(frozen=True, slots=True)
-class PageMarker:
-    """Representa uma classificação encontrada em uma página.
+class PageBox:
+    """Caixa em pontos PDF, com origem no canto superior esquerdo da página.
 
-    Exemplo: ``PageMarker(MarkerType.UNIT, "Unidad 1")``.
+    Exemplo: ``PageBox(10, 20, 30, 35)``.
+    """
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+    def as_mapping(self) -> dict[str, float]:
+        """Converte a caixa para o formato persistido no JSON.
+
+        Exemplo: ``box.as_mapping()["x0"]``.
+        """
+
+        return {"x0": self.x0, "y0": self.y0, "x1": self.x1, "y1": self.y1}
+
+
+def enclosing_box(words: tuple[PositionedWord, ...]) -> PageBox:
+    """Calcula a menor caixa que contém todas as palavras.
+
+    Exemplo: ``enclosing_box(page.words[:2])``.
+    """
+
+    return PageBox(
+        min(word.x0 for word in words),
+        min(word.y0 for word in words),
+        max(word.x1 for word in words),
+        max(word.y1 for word in words),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PageMarker:
+    """Representa uma classificação encontrada em uma página e onde ela está.
+
+    Exemplo: ``PageMarker(MarkerType.UNIT, "Unidad 1", PageBox(10, 20, 80, 34))``.
     """
 
     kind: MarkerType
     label: str
+    box: PageBox
 
-    def as_mapping(self) -> dict[str, str]:
+    def as_mapping(self) -> dict[str, object]:
         """Converte a marcação para o formato persistido no JSON.
 
         Exemplo: ``marker.as_mapping()["tipo"]``.
         """
 
-        return {"tipo": self.kind.value, "rotulo": self.label}
+        return {"tipo": self.kind.value, "rotulo": self.label, "caixa": self.box.as_mapping()}
+
+
+@dataclass(frozen=True, slots=True)
+class PageImage:
+    """Registra uma imagem desenhada na página e a impressão digital do conteúdo.
+
+    Imagens com o mesmo ``sha256`` são o mesmo ícone repetido pelo livro.
+
+    Exemplo: ``PageImage(PageBox(40, 90, 54, 104), "9f86d0...")``.
+    """
+
+    box: PageBox
+    sha256: str
+
+    def as_mapping(self) -> dict[str, object]:
+        """Converte a imagem para o formato persistido no JSON.
+
+        Exemplo: ``image.as_mapping()["sha256"]``.
+        """
+
+        return {"caixa": self.box.as_mapping(), "sha256": self.sha256}
 
 
 @dataclass(frozen=True, slots=True)
 class MappedPage:
     """Agrupa texto, geometria e classificações de uma página.
 
-    Exemplo: ``MappedPage(1, 612, 792, TextOrigin.PDF, (), ())``.
+    Exemplo: ``MappedPage(1, 612, 792, TextOrigin.PDF, (), (), ())``.
     """
 
     number: int
@@ -88,6 +148,7 @@ class MappedPage:
     text_origin: TextOrigin
     words: tuple[PositionedWord, ...]
     markers: tuple[PageMarker, ...]
+    images: tuple[PageImage, ...]
 
     def as_mapping(self) -> dict[str, object]:
         """Converte a página para o contrato JSON do mapa.
@@ -102,6 +163,7 @@ class MappedPage:
             "origem_texto": self.text_origin.value,
             "palavras": [word.as_mapping() for word in self.words],
             "marcacoes": [marker.as_mapping() for marker in self.markers],
+            "imagens": [image.as_mapping() for image in self.images],
         }
 
 
@@ -122,7 +184,7 @@ class PageMapDocument:
         """
 
         return {
-            "versao_esquema": 1,
+            "versao_esquema": PAGE_MAP_SCHEMA_VERSION,
             "arquivo_origem": self.source_file_name,
             "paginas": [page.as_mapping() for page in self.pages],
             "resumo": marker_summary(self.pages),
