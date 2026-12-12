@@ -31,7 +31,9 @@ _ANSWER_KEY_WORDS = (
     "|clave\\s+de\\s+respuestas|soluzioni|corriges|losungen|losungsschlussel|solutions"
 )
 # O número precisa terminar a palavra: "unit includes" não vira "Unit I".
-_NUMBER = r"(?:\d+[a-z]?|[ivxlc]+)\b"
+_NUMBER = r"(?P<number>\d+[a-z]?|[ivxlc]+)\b"
+# Em numeral romano, o OCR troca "I" por "l": "Exercice Il" é o exercício II.
+_OCR_ROMAN = re.compile(r"[il]+")
 # Termos de gabarito também aparecem em enunciados ("check your solutions").
 # Por isso só contam no topo da página, onde ficam os títulos.
 _HEADING_WORD_COUNT = 12
@@ -77,7 +79,7 @@ class _IndexedText:
         for match in pattern.finditer(self.text):
             if self._inside_address(match.start()):
                 continue
-            label = " ".join(match.group(0).split()).title()
+            label = _label(match)
             found.setdefault(label, PageMarker(kind, label, self._box(match.start(), match.end())))
         return tuple(found.values())
 
@@ -90,6 +92,18 @@ class _IndexedText:
         first = bisect_right(self._starts, start) - 1
         last = bisect_right(self._starts, end - 1) - 1
         return enclosing_box(self._words[first : last + 1])
+
+
+def _label(match: re.Match[str]) -> str:
+    """Padroniza o rótulo: "exercise2" vira "Exercise 2" e "exercice il" vira "Exercice II"."""
+
+    number = match.groupdict().get("number")
+    if number is None:
+        return " ".join(match.group(0).split()).title()
+    words = match.string[match.start() : match.start("number")]
+    if _OCR_ROMAN.fullmatch(number):
+        number = number.replace("l", "i")
+    return f"{' '.join(words.split()).title()} {number.upper()}"
 
 
 def _normalized(text: str) -> str:

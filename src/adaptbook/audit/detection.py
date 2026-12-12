@@ -21,6 +21,8 @@ from adaptbook.page_map.models import PageBox, PositionedWord
 
 _RANK = {Confidence.LOW: 0, Confidence.MEDIUM: 1, Confidence.HIGH: 2}
 _WORD_PARTS = re.compile(r"[a-z0-9]+")
+# Pontuação colada à palavra no PDF: "('écouter," vira "écouter" na evidência.
+_EDGE_PUNCTUATION = "()[]{}'\"\u2018\u2019\u201c\u201d\u00ab\u00bb.,;:!?"
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +132,7 @@ def _signal(
     signal: SignalKind,
     words: tuple[PositionedWord, ...],
 ) -> _Signal:
-    text = " ".join(word.text for word in words)
+    text = " ".join(word.text.strip(_EDGE_PUNCTUATION) or word.text for word in words)
     box = PageBox(
         min(word.x0 for word in words),
         min(word.y0 for word in words),
