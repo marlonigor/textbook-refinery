@@ -29,15 +29,15 @@ def test_audits_synthetic_book_end_to_end(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.stderr
     audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
     assert audit["resumo"] == {
-        "atividades": 13,
-        "dependentes": 6,
-        "revisar": 1,
+        "atividades": 16,
+        "dependentes": 8,
+        "revisar": 2,
         "resolviveis": 6,
-        "sem_transcricao": 2,
+        "sem_transcricao": 5,
     }
     assert audit["grupos_icones"][0]["ocorrencias"] == 4
-    assert "Auditando página 7 de 7..." in result.stdout
-    assert "13 atividades: 6 dependentes, 1 para revisar, 6 resolvíveis." in result.stdout
+    assert "Auditando página 8 de 8..." in result.stdout
+    assert "16 atividades: 8 dependentes, 2 para revisar, 6 resolvíveis." in result.stdout
 
 
 def test_skips_answer_key_pages_from_configuration(tmp_path: Path) -> None:
@@ -52,7 +52,7 @@ def test_skips_answer_key_pages_from_configuration(tmp_path: Path) -> None:
     CliRunner().invoke(app, ["audit", str(workspace)])
 
     audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
-    assert {activity["pagina"] for activity in audit["atividades"]} == {2, 3, 4, 5, 6}
+    assert {activity["pagina"] for activity in audit["atividades"]} == {2, 3, 4, 5, 6, 7}
 
 
 def test_asks_for_map_before_audit(tmp_path: Path) -> None:
@@ -103,7 +103,7 @@ def test_review_applies_icon_label_and_keeps_notes(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.stderr
     assert _statuses(workspace)["p005-a03"] == "dependente"
-    assert "7 dependentes, 0 para revisar" in result.stdout
+    assert "9 dependentes, 1 para revisar" in result.stdout
     sheet = load_workbook(workspace / "03_auditoria" / "revisao.xlsx")
     assert sheet["Atividades"]["K2"].value == "conferido"
     assert sheet["Icones"]["E2"].value == "audio"
@@ -130,3 +130,18 @@ def test_review_needs_audit_first(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "Rode o audit antes" in result.stderr
+
+
+def test_real_book_noise_reaches_sheet_clean(tmp_path: Path) -> None:
+    """Ruídos do livro francês real chegam limpos à planilha (página 7 do sintético)."""
+
+    workspace = _mapped_workspace(tmp_path)
+    CliRunner().invoke(app, ["audit", str(workspace)])
+
+    sheet = load_workbook(workspace / "03_auditoria" / "revisao.xlsx")["Atividades"]
+    rows = {row[0]: row for row in sheet.iter_rows(min_row=2, values_only=True)}
+    assert [rows[f"p007-a0{n}"][2:7] for n in (1, 2, 3)] == [
+        ("Exercice II", "dependente", "audio", "media", "écouter"),
+        ("Activite I", "revisar", "audio", "baixa", "90.82"),
+        ("Exercise 5", "dependente", "video", "media", "Watch | clip"),
+    ]

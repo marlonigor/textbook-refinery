@@ -72,6 +72,13 @@ SYNTHETIC_PAGES: tuple[tuple[SyntheticActivity, ...], ...] = (
         SyntheticActivity("pt", "Exercício 1", "Ouça o diálogo e responda. Faixa 3", _AUDIO, True),
         SyntheticActivity("pt", "Exercício 2", "Escreva três frases.", None),
     ),
+    # Ruídos vistos num livro francês real: OCR no rótulo, pontuação colada e
+    # números soltos. "90.82" era faixa de verdade; "15.00" não era.
+    (
+        SyntheticActivity("fr", "Exercice Il", "Cochez ('écouter, lire) puis (écouter).", _AUDIO),
+        SyntheticActivity("fr", "Activité L", "Répondez aux questions. 90.82", _AUDIO),
+        SyntheticActivity("fr", "Exercise5", "Watch the clip at 15.00", DependencyKind.VIDEO),
+    ),
 )
 # A faixa 3 do português fica sem transcrição de propósito.
 TRANSCRIPT_LINES = (

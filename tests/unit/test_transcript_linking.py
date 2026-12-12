@@ -46,8 +46,8 @@ def test_links_synthetic_tracks_and_reports_missing_ones(tmp_path: Path) -> None
 
     links = _links(_synthetic_pages(tmp_path))
 
-    assert links["Exercise 1"] == (7, "Track 1.05")
-    assert links["Aufgabe 1"] == (7, "2.03")
+    assert links["Exercise 1"] == (8, "Track 1.05")
+    assert links["Aufgabe 1"] == (8, "2.03")
     assert links["Aufgabe 3"] is None
     assert links["Exercicio 1"] is None
     assert links["Ejercicio 1"] is None

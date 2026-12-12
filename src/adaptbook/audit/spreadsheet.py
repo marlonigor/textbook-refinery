@@ -103,7 +103,7 @@ def _activity_row(activity: AuditedActivity, review: ReviewDocument) -> list[obj
         activity.status.value,
         ", ".join(dependency.kind.value for dependency in activity.dependencies),
         max(confidences, key=_RANK.__getitem__).value if confidences else "",
-        " | ".join(e.text for d in activity.dependencies for e in d.evidence),
+        " | ".join(dict.fromkeys(e.text for d in activity.dependencies for e in d.evidence)),
         f"p. {transcript.page}: {transcript.label}" if transcript else "",
         ", ".join(activity.icons),
         decision.value if decision else "",
