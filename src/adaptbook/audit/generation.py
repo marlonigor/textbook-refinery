@@ -1,0 +1,107 @@
+"""Caso de uso da etapa 3: grava ``03_auditoria/auditoria.json`` (RF-06)."""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from adaptbook.audit.detection import detect
+from adaptbook.audit.icons import group_icons
+from adaptbook.audit.models import AuditDocument, AuditedActivity, BoundingBox, IconGroup
+from adaptbook.audit.segmentation import ActivitySegment, segment_page
+from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index, find_transcript
+from adaptbook.configuration import read_configuration
+from adaptbook.file_storage import write_text_atomically
+from adaptbook.page_map.models import MappedPage
+from adaptbook.page_map.reading import load_page_map
+from adaptbook.workspace import BookWorkspace
+
+AuditProgressReporter = Callable[[int, int], None]
+CancellationCheck = Callable[[], bool]
+AUDIT_FOLDER = "03_auditoria"
+AUDIT_FILE = "auditoria.json"
+
+
+class AuditCancelledError(Exception):
+    """Indica que a pessoa interrompeu a auditoria; nada foi gravado.
+
+    Exemplo: ``raise AuditCancelledError("cancelada")``.
+    """
+
+
+class AuditGenerator:
+    """Audita as atividades do mapa sem modelo e sem rede (ADR-0014).
+
+    Exemplo: ``AuditGenerator().generate(workspace)``.
+    """
+
+    def generate(
+        self,
+        workspace: BookWorkspace,
+        progress: AuditProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> Path:
+        """Lê o mapa v2, audita página a página e grava o JSON de uma vez."""
+
+        page_map = load_page_map(workspace.root / "02_mapa" / "mapa_paginas.json")
+        skipped, groups = _answer_key_pages(workspace), group_icons(page_map.pages)
+        index, activities = build_transcript_index(page_map.pages), list[AuditedActivity]()
+        for page in page_map.pages:
+            _raise_if_cancelled(cancel_requested, page.number)
+            activities.extend(_audit_page(page, skipped, groups, index))
+            _report(progress, page.number, len(page_map.pages))
+        document = _document(page_map.source_file_name, activities, groups)
+        return _write(workspace.root / AUDIT_FOLDER, document)
+
+
+def _document(
+    source: str, activities: list[AuditedActivity], groups: tuple[IconGroup, ...]
+) -> AuditDocument:
+    return AuditDocument(arquivo_origem=source, atividades=tuple(activities), grupos_icones=groups)
+
+
+def _answer_key_pages(workspace: BookWorkspace) -> set[int]:
+    return set(read_configuration(workspace.configuration_path).book.answer_key_pages)
+
+
+def _audit_page(
+    page: MappedPage, skipped: set[int], groups: tuple[IconGroup, ...], index: TranscriptIndex
+) -> list[AuditedActivity]:
+    if page.number in skipped:
+        return []
+    return [_audit_segment(segment, groups, index) for segment in segment_page(page)]
+
+
+def _audit_segment(
+    segment: ActivitySegment, groups: tuple[IconGroup, ...], index: TranscriptIndex
+) -> AuditedActivity:
+    detection = detect(segment, groups)
+    box = segment.box
+    return AuditedActivity(
+        id=segment.id,
+        pagina=segment.page,
+        rotulo=segment.label,
+        caixa=BoundingBox(x0=box.x0, y0=box.y0, x1=box.x1, y1=box.y1),
+        status=detection.status,
+        dependencias=detection.dependencies,
+        transcricao=find_transcript(index, segment, detection.dependencies),
+        icones=detection.icons,
+    )
+
+
+def _report(progress: AuditProgressReporter | None, current: int, total: int) -> None:
+    if progress is not None:
+        progress(current, total)
+
+
+def _raise_if_cancelled(cancel_requested: CancellationCheck | None, page_number: int) -> None:
+    if cancel_requested is not None and cancel_requested():
+        raise AuditCancelledError(
+            f"Auditoria cancelada antes da página {page_number}; nenhum arquivo foi alterado."
+        )
+
+
+def _write(folder: Path, document: AuditDocument) -> Path:
+    # Áreas criadas antes da etapa 3 não têm a pasta; ela nasce aqui.
+    folder.mkdir(exist_ok=True)
+    output_path = folder / AUDIT_FILE
+    write_text_atomically(output_path, document.model_dump_json(indent=2) + "\n")
+    return output_path

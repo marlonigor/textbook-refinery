@@ -5,8 +5,11 @@ from typing import Annotated
 
 import typer
 
+from adaptbook.audit.generation import AuditGenerator
+from adaptbook.audit.models import AuditDocument
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
+from adaptbook.page_map.reading import PageMapReadError
 from adaptbook.workspace import (
     BookWorkspaceInitializer,
     BookWorkspaceLoader,
@@ -55,6 +58,38 @@ def _report_mapping_progress(current_page: int, total_pages: int) -> None:
         typer.echo(f"Lendo PDF com {total_pages} {noun}...")
         return
     typer.echo(f"Mapeando página {current_page} de {total_pages}...")
+
+
+@app.command()
+def audit(
+    workspace_root: Annotated[Path, typer.Argument(help="Pasta de trabalho do livro.")],
+) -> None:
+    """Audita as atividades que dependem de áudio, vídeo, link ou aplicativo.
+
+    Exemplo: ``adaptbook audit trabalho/livro``.
+    """
+
+    try:
+        workspace = BookWorkspaceLoader().load(workspace_root)
+        output_path = AuditGenerator().generate(workspace, _report_audit_progress)
+    except (OSError, PageMapReadError, WorkspaceValidationError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=2) from error
+    typer.echo(f"Auditoria criada: {output_path}")
+    typer.echo(_audit_summary(output_path))
+
+
+def _audit_summary(output_path: Path) -> str:
+    summary = AuditDocument.model_validate_json(output_path.read_text(encoding="utf-8")).summary()
+    return (
+        f"{summary['atividades']} atividades: {summary['dependentes']} dependentes, "
+        f"{summary['revisar']} para revisar, {summary['resolviveis']} resolvíveis. "
+        f"{summary['sem_transcricao']} de áudio ou vídeo sem transcrição."
+    )
+
+
+def _report_audit_progress(current_page: int, total_pages: int) -> None:
+    typer.echo(f"Auditando página {current_page} de {total_pages}...")
 
 
 @app.command()

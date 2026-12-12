@@ -3,7 +3,10 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError
+
+from adaptbook.errors import WorkspaceValidationError
 
 # Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
 TargetLanguage = Literal["de", "en", "es", "fr", "it", "pt"]
@@ -91,3 +94,16 @@ def create_initial_configuration(source_pdf: Path) -> AdaptbookConfiguration:
     """
 
     return AdaptbookConfiguration(book=BookSettings(file_name=source_pdf.name))
+
+
+def read_configuration(path: Path) -> AdaptbookConfiguration:
+    """Lê e valida o ``config.yaml`` editado pela pessoa.
+
+    Exemplo: ``read_configuration(workspace.configuration_path).book.answer_key_pages``.
+    """
+
+    try:
+        contents = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return AdaptbookConfiguration.model_validate(contents)
+    except (OSError, yaml.YAMLError, ValidationError) as error:
+        raise WorkspaceValidationError(f"config.yaml inválido em {path}: {error}") from error
