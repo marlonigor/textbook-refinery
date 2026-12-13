@@ -18,10 +18,11 @@ from pypdf.generic import (
 )
 
 from adaptbook.audit.models import DependencyKind
+from adaptbook.page_map.book_markers import finish_markers
 from adaptbook.page_map.classification import classify_page
 from adaptbook.page_map.extraction import PdfPlumberTextReader
 from adaptbook.page_map.models import MappedPage, TextOrigin
-from adaptbook.page_map.sections import ExerciseSections
+from adaptbook.vocabulary import DEFAULT_VOCABULARY
 
 PAGE_WIDTH = 595
 PAGE_HEIGHT = 842
@@ -85,7 +86,7 @@ SYNTHETIC_PAGES: tuple[tuple[SyntheticActivity, ...], ...] = (
         SyntheticActivity("fr", "Activité L", "Répondez aux questions. 90.82", _AUDIO),
         SyntheticActivity("fr", "Exercise5", "Watch the clip at 15.00", DependencyKind.VIDEO),
         # Subtítulo com letra na mesma linha da pergunta, e outra atividade citada no texto.
-        SyntheticActivity("fr", "C.", "How are you? Voir exercise D.", None, inline=True),
+        SyntheticActivity("fr", "A.", "How are you? Voir exercise D.", None, inline=True),
     ),
     # Seção "Exercises" com tarefas numeradas que atravessa a página. O "1." do
     # enunciado reinicia a numeração dos itens e não vira tarefa nova.
@@ -136,28 +137,24 @@ def write_synthetic_book(path: Path) -> Path:
 
 
 def map_synthetic_book(book: Path) -> tuple[MappedPage, ...]:
-    """Classifica as páginas do livro como o gerador do mapa faz, seções incluídas.
+    """Classifica as páginas do livro como o gerador do mapa faz, livro inteiro incluído.
 
     Exemplo: ``map_synthetic_book(write_synthetic_book(tmp_path / "livro.pdf"))``.
     """
 
-    sections = ExerciseSections()
-    pages = []
-    for page in PdfPlumberTextReader().iter_pages(book):
-        markers = classify_page(page.words)
-        markers += sections.markers(page.words, markers)
-        pages.append(
-            MappedPage(
-                page.number,
-                page.width,
-                page.height,
-                TextOrigin.PDF,
-                page.words,
-                markers,
-                page.images,
-            )
+    pages = tuple(
+        MappedPage(
+            page.number,
+            page.width,
+            page.height,
+            TextOrigin.PDF,
+            page.words,
+            classify_page(page.words),
+            page.images,
         )
-    return tuple(pages)
+        for page in PdfPlumberTextReader().iter_pages(book)
+    )
+    return finish_markers(pages, DEFAULT_VOCABULARY)
 
 
 def _activity_lines(activity: SyntheticActivity) -> tuple[str, ...]:

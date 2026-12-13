@@ -27,6 +27,7 @@ _HEADING_WORD_COUNT = 12
 
 # Subtítulo com letra maiúscula e ponto no começo da linha: "A. What's your name?".
 _LETTERED = re.compile(r"[A-Z]\.")
+_LETTERED_MIN_WORDS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,7 @@ class _Patterns:
     numbered: tuple[tuple[MarkerType, re.Pattern[str]], ...]
     transcript: re.Pattern[str]
     answer_key: re.Pattern[str]
+    unnumbered: re.Pattern[str] | None
 
 
 @cache
@@ -51,15 +53,19 @@ def _patterns(vocabulary: Vocabulary) -> _Patterns:
         ),
         heading(TermCategory.TRANSCRIPT),
         heading(TermCategory.ANSWER_KEY),
+        _line_start(vocabulary.pattern(TermCategory.UNNUMBERED_ACTIVITY)),
     )
+
+
+def _line_start(alternatives: str) -> re.Pattern[str] | None:
+    # "¡A practicar!" e "¿Qué sabes?" abrem com pontuação invertida antes do termo.
+    return re.compile(rf"[¡¿\"'(«]*(?:{alternatives})(?![a-z0-9])") if alternatives else None
 
 
 def classify_page(
     words: tuple[PositionedWord, ...], vocabulary: Vocabulary = DEFAULT_VOCABULARY
 ) -> tuple[PageMarker, ...]:
-    """Classifica unidades, atividades, transcrições e gabaritos conhecidos.
-
-    Cada marcação traz a caixa das palavras que a formaram.
+    """Classifica unidades, atividades, transcrições e gabaritos, com a caixa de cada um.
 
     Exemplo: ``classify_page((PositionedWord("Unit", 0, 0, 1, 1, None),))``.
     """
@@ -71,19 +77,53 @@ def classify_page(
         marker for kind, pattern in patterns.numbered for marker in page_text.markers(kind, pattern)
     ]
     markers.extend(_lettered_markers(words))
+    markers.extend(_unnumbered_markers(words, patterns.unnumbered))
     markers.extend(heading_text.markers(MarkerType.TRANSCRIPT, patterns.transcript))
     markers.extend(heading_text.markers(MarkerType.ANSWER_KEY, patterns.answer_key))
     return tuple(markers)
 
 
 def _lettered_markers(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
+    # "A. What's your name?" tem frase depois da letra; "A. Steitz)" numa tabela, não.
     found: dict[str, PageMarker] = {}
-    for index, word in enumerate(words[:-1]):
-        starts_line = index == 0 or not same_line(words[index - 1], word)
-        if _LETTERED.fullmatch(word.text) and starts_line and same_line(word, words[index + 1]):
-            label = word.text[0]
-            found.setdefault(label, PageMarker(MarkerType.ACTIVITY, label, enclosing_box((word,))))
+    for line in lines(words):
+        if _LETTERED.fullmatch(line[0].text) and len(line) >= _LETTERED_MIN_WORDS:
+            label = line[0].text[0]
+            box = enclosing_box(line[:1])
+            found.setdefault(label, PageMarker(MarkerType.ACTIVITY, label, box))
     return tuple(found.values())
+
+
+def _unnumbered_markers(
+    words: tuple[PositionedWord, ...], pattern: re.Pattern[str] | None
+) -> tuple[PageMarker, ...]:
+    if pattern is None:
+        return ()
+    found: list[PageMarker] = []
+    for line in lines(words):
+        match = pattern.match(" ".join(normalize_term(word.text) for word in line))
+        if match is not None:
+            title = match.group(0).strip("¡¿\"'(« ").title()
+            count = sum(marker.label.startswith(title) for marker in found)
+            label = f"{title} {count + 1}" if count else title
+            box = enclosing_box(line[: len(match.group(0).split())])
+            found.append(PageMarker(MarkerType.ACTIVITY, label, box))
+    return tuple(found)
+
+
+def lines(words: tuple[PositionedWord, ...]) -> list[tuple[PositionedWord, ...]]:
+    """Agrupa as palavras em linhas, na ordem de leitura.
+
+    Exemplo: ``lines(page.words)[0][0].text``.
+    """
+
+    grouped: list[list[PositionedWord]] = []
+    for index, word in enumerate(words):
+        if index and same_line(words[index - 1], word):
+            grouped[-1].append(word)
+        else:
+            grouped.append([word])
+    return [tuple(line) for line in grouped]
 
 
 def same_line(previous: PositionedWord, word: PositionedWord) -> bool:

@@ -24,6 +24,7 @@ _INSTRUCTIONS = (
     (TermCategory.AUDIO, DependencyKind.AUDIO, SignalKind.WORD),
     (TermCategory.VIDEO, DependencyKind.VIDEO, SignalKind.WORD),
     (TermCategory.APP, DependencyKind.APP, SignalKind.APP),
+    (TermCategory.ONLINE, DependencyKind.LINK, SignalKind.WORD),
     (TermCategory.QR, DependencyKind.LINK, SignalKind.QR),
 )
 _RANK = {Confidence.LOW: 0, Confidence.MEDIUM: 1, Confidence.HIGH: 2}
@@ -123,10 +124,23 @@ def _word_signals(
 
 def _link_signal(word: PositionedWord, token: str) -> _Signal | None:
     address = token.rstrip(".,;:!?)")
+    embedded = patterns.EMBEDDED_URL.search(address)
+    if embedded is not None:
+        url = embedded.group(0)
+        return _signal(_linked_kind(url), Confidence.HIGH, SignalKind.URL, (word,), url)
     if not (patterns.URL.match(address) or patterns.BARE_DOMAIN.match(address)):
         return None
     confidence = Confidence.HIGH if patterns.URL.match(address) else Confidence.LOW
     return _signal(DependencyKind.LINK, confidence, SignalKind.URL, (word,))
+
+
+def _linked_kind(address: str) -> DependencyKind:
+    # Pressbooks troca o áudio por "...?p=7711#audio-7711-2" na versão impressa.
+    if patterns.AUDIO_URL.search(address):
+        return DependencyKind.AUDIO
+    if patterns.VIDEO_URL.search(address):
+        return DependencyKind.VIDEO
+    return DependencyKind.LINK
 
 
 def _vocabulary_signals(
@@ -152,8 +166,9 @@ def _signal(
     confidence: Confidence,
     signal: SignalKind,
     words: tuple[PositionedWord, ...],
+    text: str | None = None,
 ) -> _Signal:
-    text = " ".join(word.text.strip(_EDGE_PUNCTUATION) or word.text for word in words)
+    text = text or " ".join(word.text.strip(_EDGE_PUNCTUATION) or word.text for word in words)
     box = PageBox(
         min(word.x0 for word in words),
         min(word.y0 for word in words),

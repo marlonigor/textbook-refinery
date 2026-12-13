@@ -14,6 +14,7 @@ from adaptbook.page_map.models import (
 
 # Páginas de transcrição ou gabarito repetem "Exercise 1", mas não são atividades.
 _REFERENCE_PAGES = frozenset({MarkerType.TRANSCRIPT, MarkerType.ANSWER_KEY})
+UNTITLED = "Sem título"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +61,27 @@ def segment_page(page: MappedPage) -> tuple[ActivitySegment, ...]:
         _segment(page, index, column, marker)
         for index, (column, marker) in enumerate(activities, start=1)
     )
+
+
+def leading_segment(page: MappedPage) -> ActivitySegment | None:
+    """Devolve o trecho acima da primeira atividade, ou a página toda se não há nenhuma.
+
+    Serve para achar mídia fora de atividade com título, como o link de áudio que
+    o Pressbooks deixa no lugar do player. O id termina em ``a00``.
+
+    Exemplo: ``leading_segment(document.pages[20])``.
+    """
+
+    if any(marker.kind in _REFERENCE_PAGES for marker in page.markers):
+        return None
+    activities = [_segment_start(m) for m in page.markers if m.kind is MarkerType.ACTIVITY]
+    whole, end = _Column(0, page.width + 1), min(activities, default=float("inf"))
+    words = tuple(w for w in page.words if _inside(_word_box(w), whole, -float("inf"), end))
+    images = tuple(i for i in page.images if _inside(i.box, whole, -float("inf"), end))
+    if not words:
+        return None
+    box = enclosing_box(words)
+    return ActivitySegment(f"p{page.number:03d}-a00", page.number, UNTITLED, box, words, images)
 
 
 def _columns(page: MappedPage) -> tuple[_Column, ...]:

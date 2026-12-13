@@ -2,7 +2,7 @@
 
 import re
 
-from adaptbook.page_map.classification import same_line
+from adaptbook.page_map.classification import lines
 from adaptbook.page_map.models import MarkerType, PageMarker, PositionedWord, enclosing_box
 from adaptbook.vocabulary import DEFAULT_VOCABULARY, TermCategory, Vocabulary, normalize_term
 
@@ -34,7 +34,7 @@ class ExerciseSections:
         """Devolve as tarefas da página e atualiza a seção em andamento."""
 
         found: list[PageMarker] = []
-        for line in _lines(words):
+        for line in lines(words):
             self._close_if_ended(line, page_markers)
             title = self._section_title(line)
             if title is not None:
@@ -72,13 +72,3 @@ def _ends_section(marker: PageMarker) -> bool:
 def _within(marker: PageMarker, word: PositionedWord) -> bool:
     box = marker.box
     return box.x0 <= word.x0 <= box.x1 and box.y0 <= word.y0 <= box.y1
-
-
-def _lines(words: tuple[PositionedWord, ...]) -> list[tuple[PositionedWord, ...]]:
-    lines: list[list[PositionedWord]] = []
-    for index, word in enumerate(words):
-        if index and same_line(words[index - 1], word):
-            lines[-1].append(word)
-        else:
-            lines.append([word])
-    return [tuple(line) for line in lines]

@@ -149,7 +149,7 @@ def test_real_book_noise_reaches_sheet_clean(tmp_path: Path) -> None:
         ("Exercice II", "dependente", "audio", "media", "écouter"),
         ("Activite I", "revisar", "audio", "baixa", "90.82"),
         ("Exercise 5", "dependente", "video", "media", "Watch | clip"),
-        ("C", "resolvivel", None, None, None),
+        ("A", "resolvivel", None, None, None),
     ]
 
 
