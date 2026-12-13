@@ -14,6 +14,7 @@ from adaptbook.page_map.extraction import (
     TesseractOcrTextReader,
 )
 from adaptbook.page_map.models import MappedPage, PageMapDocument, PositionedWord, TextOrigin
+from adaptbook.page_map.sections import ExerciseSections
 from adaptbook.workspace import BookWorkspace
 
 PageMapProgressReporter = Callable[[int, int], None]
@@ -67,9 +68,10 @@ class PageMapGenerator:
     ) -> Iterator[MappedPage]:
         total_pages = self._text_reader.page_count(source_pdf)
         _report_progress(progress, 0, total_pages)
+        sections = ExerciseSections()
         for page in self._text_reader.iter_pages(source_pdf):
             _raise_if_cancelled(cancel_requested, page.number)
-            yield _mapped_page(page, source_pdf, self._ocr_reader)
+            yield _mapped_page(page, source_pdf, self._ocr_reader, sections)
             _report_progress(progress, page.number, total_pages)
 
 
@@ -80,9 +82,15 @@ def _raise_if_cancelled(cancel_requested: CancellationCheck | None, page_number:
         )
 
 
-def _mapped_page(page: ExtractedPdfPage, source_pdf: Path, ocr_reader: OcrTextReader) -> MappedPage:
+def _mapped_page(
+    page: ExtractedPdfPage,
+    source_pdf: Path,
+    ocr_reader: OcrTextReader,
+    sections: ExerciseSections,
+) -> MappedPage:
     words, origin = _page_words(page, source_pdf, ocr_reader)
     markers = classify_page(words)
+    markers += sections.markers(words, markers)
     return MappedPage(page.number, page.width, page.height, origin, words, markers, page.images)
 
 

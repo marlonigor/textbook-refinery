@@ -2,11 +2,10 @@
 
 from pathlib import Path
 
-from synthetic_book import SYNTHETIC_PAGES, write_synthetic_book
+from synthetic_book import SYNTHETIC_PAGES, map_synthetic_book, write_synthetic_book
 
 from adaptbook.audit.segmentation import segment_page
 from adaptbook.page_map.classification import classify_page
-from adaptbook.page_map.extraction import PdfPlumberTextReader
 from adaptbook.page_map.models import (
     MappedPage,
     MarkerType,
@@ -18,19 +17,7 @@ from adaptbook.page_map.models import (
 
 
 def _mapped_pages(tmp_path: Path) -> list[MappedPage]:
-    book = write_synthetic_book(tmp_path / "livro.pdf")
-    return [
-        MappedPage(
-            page.number,
-            page.width,
-            page.height,
-            TextOrigin.PDF,
-            page.words,
-            classify_page(page.words),
-            page.images,
-        )
-        for page in PdfPlumberTextReader().iter_pages(book)
-    ]
+    return list(map_synthetic_book(write_synthetic_book(tmp_path / "livro.pdf")))
 
 
 def _text(words: tuple[PositionedWord, ...]) -> str:

@@ -17,6 +17,7 @@ from adaptbook.page_map.models import (
 # alemão, espanhol, francês, inglês, italiano e português.
 _UNIT_WORDS = (
     "unit|unidade|unidad|unite|unita|lektion|einheit|lecon|leccion|licao|lezione|modulo|module"
+    "|chapter|chapitre|capitulo|capitolo|kapitel"
 )
 _ACTIVITY_WORDS = (
     "activity|atividade|actividad|activite|attivita|exercise|exercicio|ejercicio|exercice"
@@ -74,14 +75,19 @@ def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
 def _lettered_markers(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
     found: dict[str, PageMarker] = {}
     for index, word in enumerate(words[:-1]):
-        starts_line = index == 0 or not _same_line(words[index - 1], word)
-        if _LETTERED.fullmatch(word.text) and starts_line and _same_line(word, words[index + 1]):
+        starts_line = index == 0 or not same_line(words[index - 1], word)
+        if _LETTERED.fullmatch(word.text) and starts_line and same_line(word, words[index + 1]):
             label = word.text[0]
             found.setdefault(label, PageMarker(MarkerType.ACTIVITY, label, enclosing_box((word,))))
     return tuple(found.values())
 
 
-def _same_line(previous: PositionedWord, word: PositionedWord) -> bool:
+def same_line(previous: PositionedWord, word: PositionedWord) -> bool:
+    """Diz se ``word`` continua a linha de ``previous`` na mesma coluna.
+
+    Exemplo: ``same_line(words[0], words[1])``.
+    """
+
     # Um vão largo na mesma altura separa colunas, não palavras da mesma frase.
     height = word.y1 - word.y0
     return abs(previous.y0 - word.y0) < height / 2 and word.x0 - previous.x1 < 2 * height
@@ -113,7 +119,7 @@ class _IndexedText:
             return True
         # "this exercise2:" e "voir exercise D" citam a atividade no meio da frase.
         previous = self._words[index - 1] if index else None
-        return previous is not None and _same_line(previous, word) and previous.text[-1:].islower()
+        return previous is not None and same_line(previous, word) and previous.text[-1:].islower()
 
     def _box(self, start: int, end: int) -> PageBox:
         first = bisect_right(self._starts, start) - 1

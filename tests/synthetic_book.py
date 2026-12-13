@@ -18,6 +18,10 @@ from pypdf.generic import (
 )
 
 from adaptbook.audit.models import DependencyKind
+from adaptbook.page_map.classification import classify_page
+from adaptbook.page_map.extraction import PdfPlumberTextReader
+from adaptbook.page_map.models import MappedPage, TextOrigin
+from adaptbook.page_map.sections import ExerciseSections
 
 PAGE_WIDTH = 595
 PAGE_HEIGHT = 842
@@ -39,6 +43,7 @@ class SyntheticActivity:
     expected: DependencyKind | None
     icon: bool = False
     inline: bool = False
+    heading: str = ""
 
 
 _AUDIO = DependencyKind.AUDIO
@@ -82,6 +87,14 @@ SYNTHETIC_PAGES: tuple[tuple[SyntheticActivity, ...], ...] = (
         # Subtítulo com letra na mesma linha da pergunta, e outra atividade citada no texto.
         SyntheticActivity("fr", "C.", "How are you? Voir exercise D.", None, inline=True),
     ),
+    # Seção "Exercises" com tarefas numeradas que atravessa a página. O "1." do
+    # enunciado reinicia a numeração dos itens e não vira tarefa nova.
+    (
+        SyntheticActivity(
+            "en", "1. Naming things:", "1. Écoutez: une chaise", _AUDIO, heading="Exercises"
+        ),
+    ),
+    (SyntheticActivity("en", "2. A Short Reading", "Read the text.", None),),
 )
 # A faixa 3 do português fica sem transcrição de propósito.
 TRANSCRIPT_LINES = (
@@ -122,10 +135,36 @@ def write_synthetic_book(path: Path) -> Path:
     return path
 
 
+def map_synthetic_book(book: Path) -> tuple[MappedPage, ...]:
+    """Classifica as páginas do livro como o gerador do mapa faz, seções incluídas.
+
+    Exemplo: ``map_synthetic_book(write_synthetic_book(tmp_path / "livro.pdf"))``.
+    """
+
+    sections = ExerciseSections()
+    pages = []
+    for page in PdfPlumberTextReader().iter_pages(book):
+        markers = classify_page(page.words)
+        markers += sections.markers(page.words, markers)
+        pages.append(
+            MappedPage(
+                page.number,
+                page.width,
+                page.height,
+                TextOrigin.PDF,
+                page.words,
+                markers,
+                page.images,
+            )
+        )
+    return tuple(pages)
+
+
 def _activity_lines(activity: SyntheticActivity) -> tuple[str, ...]:
+    heading = (activity.heading,) if activity.heading else ()
     if activity.inline:
-        return (f"{activity.label} {activity.instruction}",)
-    return activity.label, activity.instruction
+        return (*heading, f"{activity.label} {activity.instruction}")
+    return (*heading, activity.label, activity.instruction)
 
 
 def _add_page(
