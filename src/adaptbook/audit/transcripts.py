@@ -10,10 +10,11 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from adaptbook.audit import vocabulary
+from adaptbook.audit import vocabulary as patterns
 from adaptbook.audit.models import Dependency, DependencyKind, SignalKind, TranscriptLink
 from adaptbook.audit.segmentation import ActivitySegment
 from adaptbook.page_map.models import MappedPage, MarkerType, PositionedWord
+from adaptbook.vocabulary import DEFAULT_VOCABULARY, TermCategory, Vocabulary
 
 _NUMBER = re.compile(r"\d{1,3}(?:\.\d{1,3})?")
 _MEDIA = frozenset({DependencyKind.AUDIO, DependencyKind.VIDEO})
@@ -34,7 +35,9 @@ class TranscriptIndex:
     units: tuple[tuple[tuple[int, float], str], ...] = ()
 
 
-def build_transcript_index(pages: tuple[MappedPage, ...]) -> TranscriptIndex:
+def build_transcript_index(
+    pages: tuple[MappedPage, ...], vocabulary: Vocabulary = DEFAULT_VOCABULARY
+) -> TranscriptIndex:
     """Lê as páginas de transcrição e as posições dos títulos de unidade.
 
     Exemplo: ``build_transcript_index(document.pages)``.
@@ -43,7 +46,7 @@ def build_transcript_index(pages: tuple[MappedPage, ...]) -> TranscriptIndex:
     index = TranscriptIndex(units=_unit_positions(pages))
     for page in pages:
         if any(marker.kind is MarkerType.TRANSCRIPT for marker in page.markers):
-            _index_page(index, page)
+            _index_page(index, page, vocabulary.terms(TermCategory.TRACK))
     return index
 
 
@@ -64,8 +67,8 @@ def find_transcript(
     return index.by_activity.get((unit, _key(segment.label)))
 
 
-def _index_page(index: TranscriptIndex, page: MappedPage) -> None:
-    for track, label in _transcript_tracks(page.words):
+def _index_page(index: TranscriptIndex, page: MappedPage, track_words: frozenset[str]) -> None:
+    for track, label in _transcript_tracks(page.words, track_words):
         index.by_track.setdefault(track, TranscriptLink(pagina=page.number, rotulo=label))
     unit = ""
     for marker in sorted(page.markers, key=lambda item: (item.box.y0, item.box.x0)):
@@ -76,15 +79,17 @@ def _index_page(index: TranscriptIndex, page: MappedPage) -> None:
             index.by_activity.setdefault((unit, _key(marker.label)), link)
 
 
-def _transcript_tracks(words: tuple[PositionedWord, ...]) -> Iterator[tuple[str, str]]:
+def _transcript_tracks(
+    words: tuple[PositionedWord, ...], track_words: frozenset[str]
+) -> Iterator[tuple[str, str]]:
     margin = min((word.x0 for word in words), default=0.0) + _LINE_START_TOLERANCE
     tokens = [_key(word.text).strip(".,;:") for word in words]
     for position, (word, token) in enumerate(zip(words, tokens, strict=True)):
         following = tokens[position + 1] if position + 1 < len(tokens) else ""
-        if token in vocabulary.TRACK_WORDS and vocabulary.TRACK_NUMBER.match(following):
+        if token in track_words and patterns.TRACK_NUMBER.match(following):
             yield _track_id(following), f"{word.text} {words[position + 1].text}"
-        elif vocabulary.GLUED_TRACK.match(token) or (
-            vocabulary.BARE_TRACK.match(token) and word.x0 <= margin
+        elif patterns.GLUED_TRACK.match(token) or (
+            patterns.BARE_TRACK.match(token) and word.x0 <= margin
         ):
             yield _track_id(token), word.text
 

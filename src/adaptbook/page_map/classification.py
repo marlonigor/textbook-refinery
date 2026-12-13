@@ -1,8 +1,9 @@
 """Heurísticas locais para classificar conteúdos pedagógicos em páginas."""
 
 import re
-import unicodedata
 from bisect import bisect_right
+from dataclasses import dataclass
+from functools import cache
 from itertools import accumulate
 
 from adaptbook.page_map.models import (
@@ -12,25 +13,8 @@ from adaptbook.page_map.models import (
     PositionedWord,
     enclosing_box,
 )
+from adaptbook.vocabulary import DEFAULT_VOCABULARY, TermCategory, Vocabulary, normalize_term
 
-# Palavras já sem acento e em minúsculas, cobrindo os seis idiomas do MVP:
-# alemão, espanhol, francês, inglês, italiano e português.
-_UNIT_WORDS = (
-    "unit|unidade|unidad|unite|unita|lektion|einheit|lecon|leccion|licao|lezione|modulo|module"
-    "|chapter|chapitre|capitulo|capitolo|kapitel"
-)
-_ACTIVITY_WORDS = (
-    "activity|atividade|actividad|activite|attivita|exercise|exercicio|ejercicio|exercice"
-    "|esercizio|aufgabe|ubung|task|tarefa|tarea|tache|compito"
-)
-_TRANSCRIPT_WORDS = (
-    "transcripts?|transcriptions?|transcricao|transcricoes|transcripcion|transcripciones"
-    "|trascrizioni|trascrizione|transkript(?:ion)?|audioscripts?|tapescripts?"
-)
-_ANSWER_KEY_WORDS = (
-    "answer\\s+keys?|key\\s+to\\s+exercises|gabarito|chave\\s+de\\s+respostas|solucionario"
-    "|clave\\s+de\\s+respuestas|soluzioni|corriges|losungen|losungsschlussel|solutions"
-)
 # O número precisa terminar a palavra: "unit includes" não vira "Unit I".
 # Letra solta também vale: o livro cita "exercise D" e o OCR lê "Exercice M" no lugar de II.
 # Romano e letra pedem espaço antes: "Unité" não vira "Unit E".
@@ -41,17 +25,38 @@ _OCR_ROMAN = re.compile(r"[il]+")
 # solutions"). Por isso só contam no topo da página, onde ficam os títulos.
 _HEADING_WORD_COUNT = 12
 
-_NUMBERED_PATTERNS: tuple[tuple[MarkerType, re.Pattern[str]], ...] = (
-    (MarkerType.UNIT, re.compile(rf"\b(?:{_UNIT_WORDS})\s*{_NUMBER}")),
-    (MarkerType.ACTIVITY, re.compile(rf"\b(?:{_ACTIVITY_WORDS})\s*{_NUMBER}")),
-)
-_TRANSCRIPT_PATTERN = re.compile(rf"\b(?:{_TRANSCRIPT_WORDS})\b")
 # Subtítulo com letra maiúscula e ponto no começo da linha: "A. What's your name?".
 _LETTERED = re.compile(r"[A-Z]\.")
-_ANSWER_KEY_PATTERN = re.compile(rf"\b(?:{_ANSWER_KEY_WORDS})\b")
 
 
-def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
+@dataclass(frozen=True, slots=True)
+class _Patterns:
+    numbered: tuple[tuple[MarkerType, re.Pattern[str]], ...]
+    transcript: re.Pattern[str]
+    answer_key: re.Pattern[str]
+
+
+@cache
+def _patterns(vocabulary: Vocabulary) -> _Patterns:
+    def numbered(category: TermCategory) -> re.Pattern[str]:
+        return re.compile(rf"\b(?:{vocabulary.pattern(category)})\s*{_NUMBER}")
+
+    def heading(category: TermCategory) -> re.Pattern[str]:
+        return re.compile(rf"\b(?:{vocabulary.pattern(category)})\b")
+
+    return _Patterns(
+        (
+            (MarkerType.UNIT, numbered(TermCategory.UNIT)),
+            (MarkerType.ACTIVITY, numbered(TermCategory.ACTIVITY)),
+        ),
+        heading(TermCategory.TRANSCRIPT),
+        heading(TermCategory.ANSWER_KEY),
+    )
+
+
+def classify_page(
+    words: tuple[PositionedWord, ...], vocabulary: Vocabulary = DEFAULT_VOCABULARY
+) -> tuple[PageMarker, ...]:
     """Classifica unidades, atividades, transcrições e gabaritos conhecidos.
 
     Cada marcação traz a caixa das palavras que a formaram.
@@ -59,16 +64,15 @@ def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
     Exemplo: ``classify_page((PositionedWord("Unit", 0, 0, 1, 1, None),))``.
     """
 
+    patterns = _patterns(vocabulary)
     page_text = _IndexedText(words)
     heading_text = _IndexedText(words[:_HEADING_WORD_COUNT])
     markers = [
-        marker
-        for kind, pattern in _NUMBERED_PATTERNS
-        for marker in page_text.markers(kind, pattern)
+        marker for kind, pattern in patterns.numbered for marker in page_text.markers(kind, pattern)
     ]
     markers.extend(_lettered_markers(words))
-    markers.extend(heading_text.markers(MarkerType.TRANSCRIPT, _TRANSCRIPT_PATTERN))
-    markers.extend(heading_text.markers(MarkerType.ANSWER_KEY, _ANSWER_KEY_PATTERN))
+    markers.extend(heading_text.markers(MarkerType.TRANSCRIPT, patterns.transcript))
+    markers.extend(heading_text.markers(MarkerType.ANSWER_KEY, patterns.answer_key))
     return tuple(markers)
 
 
@@ -98,7 +102,7 @@ class _IndexedText:
 
     def __init__(self, words: tuple[PositionedWord, ...]) -> None:
         self._words = words
-        tokens = [_normalized(word.text) for word in words]
+        tokens = [normalize_term(word.text) for word in words]
         self._starts = list(accumulate((len(token) + 1 for token in tokens[:-1]), initial=0))
         self.text = " ".join(tokens)
 
@@ -137,15 +141,3 @@ def _label(match: re.Match[str]) -> str:
     if _OCR_ROMAN.fullmatch(number):
         number = number.replace("l", "i")
     return f"{' '.join(words.split()).title()} {number.upper()}"
-
-
-def _normalized(text: str) -> str:
-    return "".join(
-        character
-        for character in unicodedata.normalize("NFKD", text.casefold())
-        if not _is_mark(character)
-    )
-
-
-def _is_mark(character: str) -> bool:
-    return unicodedata.category(character) == "Mn"

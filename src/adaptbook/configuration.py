@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError
 
 from adaptbook.errors import WorkspaceValidationError
+from adaptbook.vocabulary import TermCategory, Vocabulary, load_vocabulary
 
 # Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
 TargetLanguage = Literal["de", "en", "es", "fr", "it", "pt"]
@@ -41,6 +42,19 @@ class BookSettings(BaseModel):
         serialization_alias="paginas_gabarito",
         validation_alias="paginas_gabarito",
     )
+    extra_vocabulary: dict[TermCategory, list[str]] = Field(
+        default_factory=dict,
+        serialization_alias="vocabulario_extra",
+        validation_alias="vocabulario_extra",
+    )
+
+    def vocabulary(self) -> Vocabulary:
+        """Junta o vocabulário padrão com os termos extras deste livro.
+
+        Exemplo: ``settings.vocabulary().terms(TermCategory.AUDIO)``.
+        """
+
+        return load_vocabulary(extra=self.extra_vocabulary)
 
 
 class ModelSettings(BaseModel):

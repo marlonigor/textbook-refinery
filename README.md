@@ -57,6 +57,19 @@ feche o Excel e rode `review`. Ele grava as decisões em `revisao.json` e refaz 
 auditoria com os rótulos de ícone. Rodar `audit` de novo preserva tudo que você
 já decidiu.
 
+O mapa e a auditoria procuram termos por idioma guardados em
+`src/adaptbook/vocabulario.yaml`: títulos de unidade e atividade, páginas de
+transcrição e gabarito, palavras de áudio, vídeo e aplicativo. Para um idioma
+novo, copie um bloco do arquivo e traduza. Para um livro com termos próprios,
+acrescente no `config.yaml` do livro e rode `map` e `audit` de novo:
+
+```yaml
+livro:
+  vocabulario_extra:
+    atividade: [Práctica]
+    audio: [réécoutez]
+```
+
 ## Verificação do projeto
 
 ```powershell

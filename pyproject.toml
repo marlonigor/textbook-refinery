@@ -35,6 +35,9 @@ adaptbook = "adaptbook.cli:app"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+adaptbook = ["vocabulario.yaml"]
+
 [tool.coverage.run]
 branch = true
 source = ["adaptbook"]
