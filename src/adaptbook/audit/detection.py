@@ -5,7 +5,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from adaptbook.audit import vocabulary
+from adaptbook.audit import vocabulary as patterns
 from adaptbook.audit.models import (
     AuditStatus,
     BoundingBox,
@@ -18,7 +18,14 @@ from adaptbook.audit.models import (
 )
 from adaptbook.audit.segmentation import ActivitySegment
 from adaptbook.page_map.models import PageBox, PositionedWord
+from adaptbook.vocabulary import DEFAULT_VOCABULARY, TermCategory, Vocabulary
 
+_INSTRUCTIONS = (
+    (TermCategory.AUDIO, DependencyKind.AUDIO, SignalKind.WORD),
+    (TermCategory.VIDEO, DependencyKind.VIDEO, SignalKind.WORD),
+    (TermCategory.APP, DependencyKind.APP, SignalKind.APP),
+    (TermCategory.QR, DependencyKind.LINK, SignalKind.QR),
+)
 _RANK = {Confidence.LOW: 0, Confidence.MEDIUM: 1, Confidence.HIGH: 2}
 _WORD_PARTS = re.compile(r"[a-z0-9]+")
 # Pontuação colada à palavra no PDF: "('écouter," vira "écouter" na evidência.
@@ -44,7 +51,11 @@ class Detection:
     icons: tuple[str, ...]
 
 
-def detect(segment: ActivitySegment, icon_groups: tuple[IconGroup, ...]) -> Detection:
+def detect(
+    segment: ActivitySegment,
+    icon_groups: tuple[IconGroup, ...],
+    vocabulary: Vocabulary = DEFAULT_VOCABULARY,
+) -> Detection:
     """Junta os sinais do bloco por tipo de recurso e decide o status.
 
     Sinal fraco ou ícone sem rótulo levam a ``revisar``: o viés é para recall.
@@ -54,7 +65,7 @@ def detect(segment: ActivitySegment, icon_groups: tuple[IconGroup, ...]) -> Dete
 
     groups = {group.sha256: group for group in icon_groups}
     found = [groups[image.sha256] for image in segment.images if image.sha256 in groups]
-    signals = [*_text_signals(segment.words), *_icon_signals(found, segment)]
+    signals = [*_text_signals(segment.words, vocabulary), *_icon_signals(found, segment)]
     dependencies = tuple(_merge(signals, kind) for kind in DependencyKind if _has(signals, kind))
     unlabeled = any(group.kind is None for group in found)
     icons = tuple(dict.fromkeys(group.id for group in found))
@@ -82,39 +93,49 @@ def _merge(signals: list[_Signal], kind: DependencyKind) -> Dependency:
     return Dependency(tipo=kind, confianca=confidence, evidencias=tuple(s.evidence for s in own))
 
 
-def _text_signals(words: tuple[PositionedWord, ...]) -> Iterator[_Signal]:
+def _text_signals(words: tuple[PositionedWord, ...], vocabulary: Vocabulary) -> Iterator[_Signal]:
     tokens = [_normalized(word.text) for word in words]
     for index, (word, token) in enumerate(zip(words, tokens, strict=True)):
         following = tokens[index + 1] if index + 1 < len(tokens) else ""
-        yield from _word_signals(word, token, following, words[index + 1 : index + 2])
+        yield from _word_signals(word, token, following, words[index + 1 : index + 2], vocabulary)
 
 
 def _word_signals(
-    word: PositionedWord, token: str, following: str, next_words: tuple[PositionedWord, ...]
+    word: PositionedWord,
+    token: str,
+    following: str,
+    next_words: tuple[PositionedWord, ...],
+    vocabulary: Vocabulary,
 ) -> Iterator[_Signal]:
-    address = token.rstrip(".,;:!?)")
-    if vocabulary.URL.match(address) or vocabulary.BARE_DOMAIN.match(address):
-        strong = vocabulary.URL.match(address) is not None
-        confidence = Confidence.HIGH if strong else Confidence.LOW
-        yield _signal(DependencyKind.LINK, confidence, SignalKind.URL, (word,))
+    link = _link_signal(word, token)
+    if link is not None:
+        yield link
         return
-    yield from _vocabulary_signals(word, token)
-    if token in vocabulary.TRACK_WORDS and vocabulary.TRACK_NUMBER.match(following.strip(".,;:")):
+    yield from _vocabulary_signals(word, token, vocabulary)
+    track_word = token in vocabulary.terms(TermCategory.TRACK)
+    if track_word and patterns.TRACK_NUMBER.match(following.strip(".,;:")):
         yield _signal(DependencyKind.AUDIO, Confidence.HIGH, SignalKind.TRACK, (word, *next_words))
-    elif vocabulary.GLUED_TRACK.match(token.strip(".,;:")):
+    elif patterns.GLUED_TRACK.match(token.strip(".,;:")):
         yield _signal(DependencyKind.AUDIO, Confidence.HIGH, SignalKind.TRACK, (word,))
-    elif vocabulary.BARE_TRACK.match(token.strip(",;:")):
+    elif patterns.BARE_TRACK.match(token.strip(",;:")):
         yield _signal(DependencyKind.AUDIO, Confidence.LOW, SignalKind.TRACK, (word,))
 
 
-def _vocabulary_signals(word: PositionedWord, token: str) -> Iterator[_Signal]:
-    parts = set(_WORD_PARTS.findall(token))
-    for kind, terms in vocabulary.INSTRUCTION_WORDS.items():
-        if parts & terms:
-            signal_kind = SignalKind.APP if kind is DependencyKind.APP else SignalKind.WORD
+def _link_signal(word: PositionedWord, token: str) -> _Signal | None:
+    address = token.rstrip(".,;:!?)")
+    if not (patterns.URL.match(address) or patterns.BARE_DOMAIN.match(address)):
+        return None
+    confidence = Confidence.HIGH if patterns.URL.match(address) else Confidence.LOW
+    return _signal(DependencyKind.LINK, confidence, SignalKind.URL, (word,))
+
+
+def _vocabulary_signals(
+    word: PositionedWord, token: str, vocabulary: Vocabulary
+) -> Iterator[_Signal]:
+    parts = set(_WORD_PARTS.findall(token)) | {token}
+    for category, kind, signal_kind in _INSTRUCTIONS:
+        if parts & vocabulary.terms(category):
             yield _signal(kind, Confidence.MEDIUM, signal_kind, (word,))
-    if parts & vocabulary.QR_WORDS:
-        yield _signal(DependencyKind.LINK, Confidence.MEDIUM, SignalKind.QR, (word,))
 
 
 def _icon_signals(found: list[IconGroup], segment: ActivitySegment) -> Iterator[_Signal]:

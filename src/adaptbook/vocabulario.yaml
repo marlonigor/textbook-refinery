@@ -1,0 +1,81 @@
+# Termos que o mapa e a auditoria procuram nas páginas, por idioma (ISO 639-1).
+# Acentos e maiúsculas não importam: tudo é normalizado antes da busca.
+# Para um idioma novo, copie um bloco e traduza. Para um livro só, use
+# vocabulario_extra no config.yaml do livro.
+#
+# Categorias:
+#   unidade           título de unidade, seguido de número ("Unit 3")
+#   atividade         título de atividade, seguido de número ("Exercise 2")
+#   secao_exercicios  título sozinho na linha que abre tarefas "1. Título"
+#   transcricao       título de página de transcrições, no topo da página
+#   gabarito          título de página de respostas, no topo da página
+#   audio, video, app palavras do enunciado que pedem o recurso
+#   faixa             palavra antes do número da faixa ("Track 12")
+#   qr                menção a QR code
+
+en:
+  unidade: [unit, module, chapter]
+  atividade: [activity, exercise, task]
+  secao_exercicios: [exercises]
+  transcricao: [transcript, transcripts, transcription, transcriptions, audioscript, audioscripts, tapescript, tapescripts]
+  gabarito: [answer key, answer keys, key to exercises, solutions]
+  audio: [listen, hear, audio, audioscript, podcast]
+  video: [video, videos, watch, dvd, clip]
+  app: [app, apps, application, download]
+  faixa: [track, tracks, cd]
+  qr: [qr, qr-code, qrcode]
+
+es:
+  unidade: [unidad, lección, módulo, capítulo]
+  atividade: [actividad, ejercicio, tarea]
+  secao_exercicios: [ejercicios]
+  transcricao: [transcripción, transcripciones]
+  gabarito: [solucionario, clave de respuestas]
+  audio: [escucha, escuchad, escuche, escuchen, escuchar, oye]
+  video: [vídeo, vídeos]
+  app: [aplicación, descarga]
+  faixa: [pista]
+
+fr:
+  unidade: [unité, leçon, module, chapitre]
+  atividade: [activité, exercice, tâche]
+  secao_exercicios: [exercices]
+  transcricao: [transcription, transcriptions]
+  gabarito: [corrigés, solutions]
+  audio: [écoutez, écoute, écouter]
+  video: [vidéo, vidéos]
+  app: [application]
+  faixa: [piste]
+
+it:
+  unidade: [unità, lezione, modulo, capitolo]
+  atividade: [attività, esercizio, compito]
+  secao_exercicios: [esercizi]
+  transcricao: [trascrizione, trascrizioni]
+  gabarito: [soluzioni]
+  audio: [ascolta, ascoltate, ascolti, ascoltare]
+  video: [video]
+  app: [applicazione, scarica]
+  faixa: [traccia, tracce]
+
+de:
+  unidade: [Lektion, Einheit, Kapitel]
+  atividade: [Aufgabe, Übung]
+  secao_exercicios: [Übungen]
+  transcricao: [Transkript, Transkription]
+  gabarito: [Lösungen, Lösungsschlüssel]
+  audio: [hör, hört, hören, Hörtext]
+  video: [Video]
+  app: [App, herunterladen]
+  faixa: [Spur]
+
+pt:
+  unidade: [unidade, lição, módulo, capítulo]
+  atividade: [atividade, exercício, tarefa]
+  secao_exercicios: [exercícios]
+  transcricao: [transcrição, transcrições]
+  gabarito: [gabarito, chave de respostas]
+  audio: [ouça, ouçam, ouvir, escute, escutem, escuta, escutar]
+  video: [vídeo, vídeos]
+  app: [aplicativo, baixe]
+  faixa: [faixa]

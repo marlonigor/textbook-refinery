@@ -146,3 +146,35 @@ def test_real_book_noise_reaches_sheet_clean(tmp_path: Path) -> None:
         ("Exercise 5", "dependente", "video", "media", "Watch | clip"),
         ("C", "resolvivel", None, None, None),
     ]
+
+
+def test_book_vocabulary_extra_changes_map_and_audit(tmp_path: Path) -> None:
+    """vocabulario_extra no config.yaml vale para o mapa e para a auditoria."""
+
+    book = write_synthetic_book(tmp_path / "livro.pdf")
+    workspace = tmp_path / "trabalho" / "livro"
+    CliRunner().invoke(app, ["init", str(book)])
+    config_path = workspace / "config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["livro"]["vocabulario_extra"] = {"audio": ["complete"]}
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    CliRunner().invoke(app, ["map", str(workspace)])
+
+    CliRunner().invoke(app, ["audit", str(workspace)])
+
+    assert _statuses(workspace)["p001-a02"] == "dependente"
+
+
+def test_rejects_unknown_vocabulary_category(tmp_path: Path) -> None:
+    """Categoria errada em vocabulario_extra vira erro com o caminho do config."""
+
+    workspace = _mapped_workspace(tmp_path)
+    config_path = workspace / "config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["livro"]["vocabulario_extra"] = {"som": ["listen"]}
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["audit", str(workspace)])
+
+    assert result.exit_code == 2
+    assert "config.yaml inválido" in result.stderr
