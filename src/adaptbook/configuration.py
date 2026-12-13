@@ -42,6 +42,11 @@ class BookSettings(BaseModel):
         serialization_alias="paginas_gabarito",
         validation_alias="paginas_gabarito",
     )
+    vocabulary_languages: list[TargetLanguage] = Field(
+        default_factory=list,
+        serialization_alias="idiomas_vocabulario",
+        validation_alias="idiomas_vocabulario",
+    )
     extra_vocabulary: dict[TermCategory, list[str]] = Field(
         default_factory=dict,
         serialization_alias="vocabulario_extra",
@@ -49,12 +54,17 @@ class BookSettings(BaseModel):
     )
 
     def vocabulary(self) -> Vocabulary:
-        """Junta o vocabulário padrão com os termos extras deste livro.
+        """Junta o vocabulário dos idiomas do livro com os termos extras dele.
+
+        Sem ``idiomas_vocabulario``, valem todos os idiomas: o viés é para recall,
+        e um ``idioma_alvo`` esquecido no padrão não pode esconder atividades.
+        Com a lista, entram só esses idiomas e o inglês, comum em enunciados.
 
         Exemplo: ``settings.vocabulary().terms(TermCategory.AUDIO)``.
         """
 
-        return load_vocabulary(extra=self.extra_vocabulary)
+        languages = [*self.vocabulary_languages, "en"] if self.vocabulary_languages else None
+        return load_vocabulary(languages, self.extra_vocabulary)
 
 
 class ModelSettings(BaseModel):
