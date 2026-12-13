@@ -3,11 +3,9 @@
 import threading
 import time
 import tkinter as tk
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-
-import pytest
 
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.gui.adapters import ThreadBackgroundRunner
@@ -146,16 +144,6 @@ class DeferredRunner(ImmediateRunner):
 
         assert self._pending is not None
         self._pending()
-
-
-@pytest.fixture(scope="module")
-def root() -> Generator[tk.Tk]:
-    """Fornece uma janela oculta para testar widgets nativos."""
-
-    window = tk.Tk()
-    window.withdraw()
-    yield window
-    window.destroy()
 
 
 def test_shows_created_workspace_after_pdf_selection(

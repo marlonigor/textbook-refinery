@@ -1,7 +1,6 @@
 """Etapa 3 na janela: auditar, retomar, cancelar e abrir a planilha."""
 
 import tkinter as tk
-from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -18,16 +17,6 @@ from test_desktop_application import (
 from adaptbook.gui.adapters import ExplorerWorkspaceOpener
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.page_map.generation import PageMapGenerator
-
-
-@pytest.fixture(scope="module")
-def root() -> Generator[tk.Tk]:
-    """Fornece uma janela oculta para testar widgets nativos."""
-
-    window = tk.Tk()
-    window.withdraw()
-    yield window
-    window.destroy()
 
 
 def _mapped_application(
