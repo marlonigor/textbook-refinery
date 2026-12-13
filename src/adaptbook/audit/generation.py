@@ -6,7 +6,13 @@ from pathlib import Path
 
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
-from adaptbook.audit.models import AuditDocument, AuditedActivity, BoundingBox, IconGroup
+from adaptbook.audit.models import (
+    AuditDocument,
+    AuditedActivity,
+    AuditStatus,
+    BoundingBox,
+    IconGroup,
+)
 from adaptbook.audit.review import (
     REVIEW_SHEET,
     ReviewDocument,
@@ -14,7 +20,7 @@ from adaptbook.audit.review import (
     read_review,
     write_review,
 )
-from adaptbook.audit.segmentation import ActivitySegment, segment_page
+from adaptbook.audit.segmentation import ActivitySegment, leading_segment, segment_page
 from adaptbook.audit.spreadsheet import export_sheet, import_sheet
 from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index, find_transcript
 from adaptbook.configuration import read_configuration
@@ -113,7 +119,13 @@ def _context(
 def _audit_page(page: MappedPage, context: _AuditContext) -> list[AuditedActivity]:
     if page.number in context.skipped:
         return []
-    return [_audit_segment(segment, context) for segment in segment_page(page)]
+    audited = [_audit_segment(segment, context) for segment in segment_page(page)]
+    # Trecho sem título só entra quando tem mídia ou link claro, para não poluir a planilha.
+    lead = leading_segment(page)
+    untitled = _audit_segment(lead, context) if lead is not None else None
+    if untitled is not None and untitled.status is AuditStatus.DEPENDENT:
+        audited.insert(0, untitled)
+    return audited
 
 
 def _audit_segment(segment: ActivitySegment, context: _AuditContext) -> AuditedActivity:

@@ -6,10 +6,13 @@
 # Categorias:
 #   unidade           título de unidade, seguido de número ("Unit 3")
 #   atividade         título de atividade, seguido de número ("Exercise 2")
+#   atividade_sem_numero  título de atividade sem número, no começo da linha
+#                     ("¡A practicar!"); cada livro costuma ter o seu
 #   secao_exercicios  título sozinho na linha que abre tarefas "1. Título"
 #   transcricao       título de página de transcrições, no topo da página
 #   gabarito          título de página de respostas, no topo da página
 #   audio, video, app palavras do enunciado que pedem o recurso
+#   online            conteúdo que ficou só na versão online ("H5P")
 #   faixa             palavra antes do número da faixa ("Track 12")
 #   qr                menção a QR code
 
@@ -22,12 +25,14 @@ en:
   audio: [listen, hear, audio, audioscript, podcast]
   video: [video, videos, watch, dvd, clip]
   app: [app, apps, application, download]
+  online: [h5p]
   faixa: [track, tracks, cd]
   qr: [qr, qr-code, qrcode]
 
 es:
   unidade: [unidad, lección, módulo, capítulo]
   atividade: [actividad, ejercicio, tarea]
+  atividade_sem_numero: [a practicar, más práctica]
   secao_exercicios: [ejercicios]
   transcricao: [transcripción, transcripciones]
   gabarito: [solucionario, clave de respuestas]

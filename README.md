@@ -71,6 +71,12 @@ livro:
     audio: [réécoutez]
 ```
 
+Títulos de atividade sem número, como "¡A practicar!", entram em
+`atividade_sem_numero` e só contam no começo da linha. Rodapé e cabeçalho que se
+repetem em três páginas ou mais não viram unidade nem atividade. Link de mídia
+que ficou só na versão online (H5P, `#audio-…`) conta como dependência; se ele
+estiver fora de qualquer atividade, aparece na planilha como "Sem título".
+
 Sem `idiomas_vocabulario`, o mapa procura os termos de todos os idiomas do
 arquivo. Com a lista, procura só esses idiomas e o inglês, que aparece em muitos
 enunciados. Isso corta falsos positivos de palavras de outras línguas.

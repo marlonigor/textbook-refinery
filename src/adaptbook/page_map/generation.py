@@ -6,6 +6,7 @@ from pathlib import Path
 
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
+from adaptbook.page_map.book_markers import finish_markers
 from adaptbook.page_map.classification import classify_page
 from adaptbook.page_map.extraction import (
     ExtractedPdfPage,
@@ -15,7 +16,6 @@ from adaptbook.page_map.extraction import (
     TesseractOcrTextReader,
 )
 from adaptbook.page_map.models import MappedPage, PageMapDocument, PositionedWord, TextOrigin
-from adaptbook.page_map.sections import ExerciseSections
 from adaptbook.vocabulary import Vocabulary
 from adaptbook.workspace import BookWorkspace
 
@@ -58,6 +58,7 @@ class PageMapGenerator:
         source_pdf = workspace.source_pdf_path
         vocabulary = read_configuration(workspace.configuration_path).book.vocabulary()
         mapped_pages = tuple(self._map_pages(source_pdf, vocabulary, progress, cancel_requested))
+        mapped_pages = finish_markers(mapped_pages, vocabulary)
         document = PageMapDocument(source_pdf.name, mapped_pages)
         output_path = workspace.root / "02_mapa" / "mapa_paginas.json"
         _write_document(output_path, document)
@@ -72,10 +73,9 @@ class PageMapGenerator:
     ) -> Iterator[MappedPage]:
         total_pages = self._text_reader.page_count(source_pdf)
         _report_progress(progress, 0, total_pages)
-        sections = ExerciseSections(vocabulary)
         for page in self._text_reader.iter_pages(source_pdf):
             _raise_if_cancelled(cancel_requested, page.number)
-            yield _mapped_page(page, source_pdf, self._ocr_reader, sections, vocabulary)
+            yield _mapped_page(page, source_pdf, self._ocr_reader, vocabulary)
             _report_progress(progress, page.number, total_pages)
 
 
@@ -90,12 +90,10 @@ def _mapped_page(
     page: ExtractedPdfPage,
     source_pdf: Path,
     ocr_reader: OcrTextReader,
-    sections: ExerciseSections,
     vocabulary: Vocabulary,
 ) -> MappedPage:
     words, origin = _page_words(page, source_pdf, ocr_reader)
     markers = classify_page(words, vocabulary)
-    markers += sections.markers(words, markers)
     return MappedPage(page.number, page.width, page.height, origin, words, markers, page.images)
 
 

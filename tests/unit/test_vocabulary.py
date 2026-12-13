@@ -17,6 +17,8 @@ from adaptbook.vocabulary import (
 )
 
 _MVP_LANGUAGES = ("de", "en", "es", "fr", "it", "pt")
+# Categorias que dependem do livro ou valem para todos via inglês.
+_OPTIONAL = frozenset({TermCategory.QR, TermCategory.ONLINE, TermCategory.UNNUMBERED_ACTIVITY})
 
 
 def _words(text: str) -> tuple[PositionedWord, ...]:
@@ -35,7 +37,7 @@ def test_every_mvp_language_fills_the_page_categories(language: str) -> None:
     empty = [
         category
         for category in TermCategory
-        if category is not TermCategory.QR and not vocabulary.terms(category)
+        if category not in _OPTIONAL and not vocabulary.terms(category)
     ]
     assert empty == []
 

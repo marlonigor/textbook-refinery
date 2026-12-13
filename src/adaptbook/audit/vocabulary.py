@@ -14,5 +14,10 @@ BARE_TRACK = re.compile(r"^\d{1,2}\.(?!00)\d{2}$")
 _DOMAIN = r"\S+\.(?:com|org|net|edu|de|es|fr|it|pt|br|uk|eu|info)"
 # Endereço completo: protocolo, "www." ou domínio seguido de caminho.
 URL = re.compile(rf"^(?:https?://|www\.)\S+|^{_DOMAIN}/\S*$")
+# Endereço colado a outro texto, como "here:(Part 1)\">https://...". Busca, não começo.
+EMBEDDED_URL = re.compile(r"(?:https?://|www\.)\S+")
+# Âncora ou arquivo de mídia no endereço: "#audio-7711-2", "faixa3.mp3", "#video-12".
+AUDIO_URL = re.compile(r"#audio-|\.(?:mp3|m4a|wav|ogg)\b")
+VIDEO_URL = re.compile(r"#video-|youtu\.?be|vimeo\.com|\.mp4\b")
 # Domínio solto, como "editora.com". Também aparece em "verbs.It" sem espaço, então pesa pouco.
 BARE_DOMAIN = re.compile(rf"^{_DOMAIN}$")
