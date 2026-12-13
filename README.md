@@ -65,10 +65,15 @@ acrescente no `config.yaml` do livro e rode `map` e `audit` de novo:
 
 ```yaml
 livro:
+  idiomas_vocabulario: [fr]
   vocabulario_extra:
     atividade: [Práctica]
     audio: [réécoutez]
 ```
+
+Sem `idiomas_vocabulario`, o mapa procura os termos de todos os idiomas do
+arquivo. Com a lista, procura só esses idiomas e o inglês, que aparece em muitos
+enunciados. Isso corta falsos positivos de palavras de outras línguas.
 
 ## Verificação do projeto
 

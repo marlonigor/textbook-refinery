@@ -87,9 +87,14 @@ def _label_icon(workspace: Path, label: str) -> None:
     workbook.save(sheet_path)
 
 
-def _statuses(workspace: Path) -> dict[str, str]:
+def _activities(workspace: Path) -> list[dict[str, str]]:
     audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
-    return {activity["id"]: activity["status"] for activity in audit["atividades"]}
+    activities: list[dict[str, str]] = audit["atividades"]
+    return activities
+
+
+def _statuses(workspace: Path) -> dict[str, str]:
+    return {activity["id"]: activity["status"] for activity in _activities(workspace)}
 
 
 def test_review_applies_icon_label_and_keeps_notes(tmp_path: Path) -> None:
@@ -178,3 +183,22 @@ def test_rejects_unknown_vocabulary_category(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "config.yaml inválido" in result.stderr
+
+
+def test_vocabulary_languages_limit_what_the_map_reads(tmp_path: Path) -> None:
+    """Com idiomas_vocabulario: [fr], "Aufgabe" deixa de abrir atividade; o inglês fica."""
+
+    book = write_synthetic_book(tmp_path / "livro.pdf")
+    workspace = tmp_path / "trabalho" / "livro"
+    CliRunner().invoke(app, ["init", str(book)])
+    config_path = workspace / "config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["livro"]["idiomas_vocabulario"] = ["fr"]
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    CliRunner().invoke(app, ["map", str(workspace)])
+
+    CliRunner().invoke(app, ["audit", str(workspace)])
+
+    labels = {activity["rotulo"] for activity in _activities(workspace)}
+    assert {"Exercise 1", "Exercice II"} <= labels
+    assert not any(label.startswith("Aufgabe") for label in labels)
