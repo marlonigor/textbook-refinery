@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from synthetic_book import write_synthetic_book
+from synthetic_book import map_synthetic_book, write_synthetic_book
 
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
@@ -10,16 +10,11 @@ from adaptbook.audit.models import DependencyKind
 from adaptbook.audit.segmentation import segment_page
 from adaptbook.audit.transcripts import build_transcript_index, find_transcript
 from adaptbook.page_map.classification import classify_page
-from adaptbook.page_map.extraction import PdfPlumberTextReader
 from adaptbook.page_map.models import MappedPage, PageImage, PositionedWord, TextOrigin
 
 
 def _synthetic_pages(tmp_path: Path) -> tuple[MappedPage, ...]:
-    book = write_synthetic_book(tmp_path / "livro.pdf")
-    return tuple(
-        _mapped(page.number, page.words, page.images)
-        for page in PdfPlumberTextReader().iter_pages(book)
-    )
+    return map_synthetic_book(write_synthetic_book(tmp_path / "livro.pdf"))
 
 
 def _mapped(
@@ -46,8 +41,8 @@ def test_links_synthetic_tracks_and_reports_missing_ones(tmp_path: Path) -> None
 
     links = _links(_synthetic_pages(tmp_path))
 
-    assert links["Exercise 1"] == (8, "Track 1.05")
-    assert links["Aufgabe 1"] == (8, "2.03")
+    assert links["Exercise 1"] == (10, "Track 1.05")
+    assert links["Aufgabe 1"] == (10, "2.03")
     assert links["Aufgabe 3"] is None
     assert links["Exercicio 1"] is None
     assert links["Ejercicio 1"] is None

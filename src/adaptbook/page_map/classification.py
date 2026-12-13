@@ -17,6 +17,7 @@ from adaptbook.page_map.models import (
 # alemão, espanhol, francês, inglês, italiano e português.
 _UNIT_WORDS = (
     "unit|unidade|unidad|unite|unita|lektion|einheit|lecon|leccion|licao|lezione|modulo|module"
+    "|chapter|chapitre|capitulo|capitolo|kapitel"
 )
 _ACTIVITY_WORDS = (
     "activity|atividade|actividad|activite|attivita|exercise|exercicio|ejercicio|exercice"
@@ -31,18 +32,22 @@ _ANSWER_KEY_WORDS = (
     "|clave\\s+de\\s+respuestas|soluzioni|corriges|losungen|losungsschlussel|solutions"
 )
 # O número precisa terminar a palavra: "unit includes" não vira "Unit I".
-_NUMBER = r"(?P<number>\d+[a-z]?|[ivxlc]+)\b"
+# Letra solta também vale: o livro cita "exercise D" e o OCR lê "Exercice M" no lugar de II.
+# Romano e letra pedem espaço antes: "Unité" não vira "Unit E".
+_NUMBER = r"(?P<number>\d+[a-z]?|(?<=\s)(?:[ivxlc]+|[a-z]))\b"
 # Em numeral romano, o OCR troca "I" por "l": "Exercice Il" é o exercício II.
 _OCR_ROMAN = re.compile(r"[il]+")
-# Termos de gabarito também aparecem em enunciados ("check your solutions").
-# Por isso só contam no topo da página, onde ficam os títulos.
+# Termos de gabarito e de transcrição também aparecem em enunciados ("check your
+# solutions"). Por isso só contam no topo da página, onde ficam os títulos.
 _HEADING_WORD_COUNT = 12
 
 _NUMBERED_PATTERNS: tuple[tuple[MarkerType, re.Pattern[str]], ...] = (
     (MarkerType.UNIT, re.compile(rf"\b(?:{_UNIT_WORDS})\s*{_NUMBER}")),
     (MarkerType.ACTIVITY, re.compile(rf"\b(?:{_ACTIVITY_WORDS})\s*{_NUMBER}")),
-    (MarkerType.TRANSCRIPT, re.compile(rf"\b(?:{_TRANSCRIPT_WORDS})\b")),
 )
+_TRANSCRIPT_PATTERN = re.compile(rf"\b(?:{_TRANSCRIPT_WORDS})\b")
+# Subtítulo com letra maiúscula e ponto no começo da linha: "A. What's your name?".
+_LETTERED = re.compile(r"[A-Z]\.")
 _ANSWER_KEY_PATTERN = re.compile(rf"\b(?:{_ANSWER_KEY_WORDS})\b")
 
 
@@ -61,8 +66,31 @@ def classify_page(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
         for kind, pattern in _NUMBERED_PATTERNS
         for marker in page_text.markers(kind, pattern)
     ]
+    markers.extend(_lettered_markers(words))
+    markers.extend(heading_text.markers(MarkerType.TRANSCRIPT, _TRANSCRIPT_PATTERN))
     markers.extend(heading_text.markers(MarkerType.ANSWER_KEY, _ANSWER_KEY_PATTERN))
     return tuple(markers)
+
+
+def _lettered_markers(words: tuple[PositionedWord, ...]) -> tuple[PageMarker, ...]:
+    found: dict[str, PageMarker] = {}
+    for index, word in enumerate(words[:-1]):
+        starts_line = index == 0 or not same_line(words[index - 1], word)
+        if _LETTERED.fullmatch(word.text) and starts_line and same_line(word, words[index + 1]):
+            label = word.text[0]
+            found.setdefault(label, PageMarker(MarkerType.ACTIVITY, label, enclosing_box((word,))))
+    return tuple(found.values())
+
+
+def same_line(previous: PositionedWord, word: PositionedWord) -> bool:
+    """Diz se ``word`` continua a linha de ``previous`` na mesma coluna.
+
+    Exemplo: ``same_line(words[0], words[1])``.
+    """
+
+    # Um vão largo na mesma altura separa colunas, não palavras da mesma frase.
+    height = word.y1 - word.y0
+    return abs(previous.y0 - word.y0) < height / 2 and word.x0 - previous.x1 < 2 * height
 
 
 class _IndexedText:
@@ -77,16 +105,21 @@ class _IndexedText:
     def markers(self, kind: MarkerType, pattern: re.Pattern[str]) -> tuple[PageMarker, ...]:
         found: dict[str, PageMarker] = {}
         for match in pattern.finditer(self.text):
-            if self._inside_address(match.start()):
+            if self._skipped(match.start()):
                 continue
             label = _label(match)
             found.setdefault(label, PageMarker(kind, label, self._box(match.start(), match.end())))
         return tuple(found.values())
 
-    def _inside_address(self, start: int) -> bool:
+    def _skipped(self, start: int) -> bool:
+        index = bisect_right(self._starts, start) - 1
+        word = self._words[index]
         # "www.editora.fr/unite1" e "lektion3@escola.de" não são títulos de unidade.
-        word = self._words[bisect_right(self._starts, start) - 1].text
-        return any(character in word for character in "/@")
+        if any(character in word.text for character in "/@"):
+            return True
+        # "this exercise2:" e "voir exercise D" citam a atividade no meio da frase.
+        previous = self._words[index - 1] if index else None
+        return previous is not None and same_line(previous, word) and previous.text[-1:].islower()
 
     def _box(self, start: int, end: int) -> PageBox:
         first = bisect_right(self._starts, start) - 1

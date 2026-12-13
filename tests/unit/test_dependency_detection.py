@@ -3,33 +3,19 @@
 from pathlib import Path
 
 import pytest
-from synthetic_book import synthetic_activities, write_synthetic_book
+from synthetic_book import map_synthetic_book, synthetic_activities, write_synthetic_book
 
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
 from adaptbook.audit.models import AuditStatus, Confidence, DependencyKind, IconGroup
 from adaptbook.audit.segmentation import ActivitySegment, segment_page
-from adaptbook.page_map.classification import classify_page
-from adaptbook.page_map.extraction import PdfPlumberTextReader
-from adaptbook.page_map.models import MappedPage, PageBox, PageImage, PositionedWord, TextOrigin
+from adaptbook.page_map.models import MappedPage, PageBox, PageImage, PositionedWord
 
 _ICON_SHA = "b" * 64
 
 
 def _pages(tmp_path: Path) -> tuple[MappedPage, ...]:
-    book = write_synthetic_book(tmp_path / "livro.pdf")
-    return tuple(
-        MappedPage(
-            page.number,
-            page.width,
-            page.height,
-            TextOrigin.PDF,
-            page.words,
-            classify_page(page.words),
-            page.images,
-        )
-        for page in PdfPlumberTextReader().iter_pages(book)
-    )
+    return map_synthetic_book(write_synthetic_book(tmp_path / "livro.pdf"))
 
 
 def _segments(pages: tuple[MappedPage, ...]) -> list[ActivitySegment]:
@@ -37,7 +23,7 @@ def _segments(pages: tuple[MappedPage, ...]) -> list[ActivitySegment]:
 
 
 def test_matches_annotated_truth_once_icon_is_labeled(tmp_path: Path) -> None:
-    """Com o ícone rotulado como áudio, todas as 16 atividades saem certas."""
+    """Com o ícone rotulado como áudio, todas as 19 atividades saem certas."""
 
     pages = _pages(tmp_path)
     sha = group_icons(pages)[0].sha256

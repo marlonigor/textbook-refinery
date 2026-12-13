@@ -1,7 +1,6 @@
 """Etapa 3 na janela: auditar, retomar, cancelar e abrir a planilha."""
 
 import tkinter as tk
-from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -18,16 +17,6 @@ from test_desktop_application import (
 from adaptbook.gui.adapters import ExplorerWorkspaceOpener
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.page_map.generation import PageMapGenerator
-
-
-@pytest.fixture(scope="module")
-def root() -> Generator[tk.Tk]:
-    """Fornece uma janela oculta para testar widgets nativos."""
-
-    window = tk.Tk()
-    window.withdraw()
-    yield window
-    window.destroy()
 
 
 def _mapped_application(
@@ -59,7 +48,7 @@ def test_audits_after_map_and_opens_sheet(root: tk.Tk, tmp_path: Path) -> None:
     application.open_review_sheet()
 
     assert application.step_message == "Etapa 3 de 5 concluída: Auditoria."
-    assert "16 atividades: 8 dependentes, 2 para revisar" in application.status_message
+    assert "19 atividades: 9 dependentes, 2 para revisar" in application.status_message
     assert application.progress_percent == 100.0
     assert opener.opened_paths[-1].name == "revisao.xlsx"
 

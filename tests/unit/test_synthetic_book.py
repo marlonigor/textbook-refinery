@@ -7,11 +7,11 @@ import pdfplumber
 from synthetic_book import (
     SYNTHETIC_PAGES,
     TRANSCRIPT_LINES,
+    map_synthetic_book,
     synthetic_activities,
     write_synthetic_book,
 )
 
-from adaptbook.page_map.classification import classify_page
 from adaptbook.page_map.extraction import PdfPlumberTextReader
 from adaptbook.page_map.models import MarkerType
 
@@ -36,8 +36,8 @@ def test_every_activity_label_is_classified(tmp_path: Path) -> None:
 
     found = Counter(
         page.number
-        for page in PdfPlumberTextReader().iter_pages(book)
-        for marker in classify_page(page.words)
+        for page in map_synthetic_book(book)
+        for marker in page.markers
         if marker.kind is MarkerType.ACTIVITY
     )
 
