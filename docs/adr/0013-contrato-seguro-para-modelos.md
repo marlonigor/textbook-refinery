@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposto em 11/12/2026. Vale a partir da primeira etapa que chamar um modelo (detecção ou adaptação).
+Proposto em 11/12/2026. Aceito em 14/12/2026 com a etapa 4 (ver ADR-0015).
 
 ## Contexto
 
