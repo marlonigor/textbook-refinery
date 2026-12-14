@@ -133,3 +133,43 @@ def test_audio_link_before_first_activity_is_kept() -> None:
     assert segment.id == "p021-a00"
     assert [d.kind for d in detection.dependencies] == [DependencyKind.AUDIO]
     assert detection.dependencies[0].evidence[0].text.endswith("#audio-7711-2")
+
+
+def _units(pages: tuple[MappedPage, ...]) -> list[tuple[int, str]]:
+    return [(p.number, m.label) for p in pages for m in p.markers if m.kind is MarkerType.UNIT]
+
+
+def test_each_unit_counts_once_outside_contents() -> None:
+    """Sumário e repetições ("Contenido", "Segunda Parte") não somam unidades."""
+
+    pages = _book(
+        _page(
+            5,
+            _line(56.7, 200.0, 209.0, "Unidad 1 - ¡A conocernos! 9"),
+            _line(56.7, 220.0, 229.0, "Unidad 2 - ¿Qué te gusta hacer? 101"),
+            _line(56.7, 240.0, 249.0, "Unidad 3 - ¡Vamos de compras! 165"),
+        ),
+        _page(9, _line(56.7, 300.0, 320.0, "Unidad 1 - ¡A conocernos!")),
+        _page(10, _line(56.7, 80.0, 94.0, "Unidad 1 Contenido")),
+        _page(19, _line(56.7, 80.0, 94.0, f"Unidad 1 {_EN_DASH} Primera Parte (Part 1)")),
+        _page(101, _line(56.7, 300.0, 320.0, "Unidad 2 - ¿Qué te gusta hacer?")),
+    )
+
+    assert _units(pages) == [(9, "Unidad 1"), (101, "Unidad 2")]
+
+
+def test_unit_cited_in_sentence_is_not_a_unit() -> None:
+    """p182 e p324: "unidad 2" no meio da frase, mesmo quebrando a linha, não abre unidade."""
+
+    pages = _book(
+        _page(
+            182,
+            _line(56.7, 300.0, 309.0, "Remember the verbs from"),
+            _line(56.7, 314.0, 323.0, "unidad 2 and now conjugate them."),
+        ),
+        _page(
+            324, _line(56.7, 300.0, 309.0, "Practice what you learned in unidad 3 with los verbos.")
+        ),
+    )
+
+    assert _units(pages) == []

@@ -149,11 +149,18 @@ class _IndexedText:
     def markers(self, kind: MarkerType, pattern: re.Pattern[str]) -> tuple[PageMarker, ...]:
         found: dict[str, PageMarker] = {}
         for match in pattern.finditer(self.text):
-            if self._skipped(match.start()):
+            if self._skipped(match.start()) or (kind is MarkerType.UNIT and not self._title(match)):
                 continue
             label = _label(match)
             found.setdefault(label, PageMarker(kind, label, self._box(match.start(), match.end())))
         return tuple(found.values())
+
+    def _title(self, match: re.Match[str]) -> bool:
+        # Unidade é título: abre a linha e começa com maiúscula. "verbs from unidad 2" não é.
+        index = bisect_right(self._starts, match.start()) - 1
+        word = self._words[index]
+        opens_line = index == 0 or not same_line(self._words[index - 1], word)
+        return opens_line and word.text[:1].isupper()
 
     def _skipped(self, start: int) -> bool:
         index = bisect_right(self._starts, start) - 1

@@ -14,9 +14,11 @@ from adaptbook.audit.models import (
     AuditedActivity,
     AuditStatus,
     Confidence,
+    Dependency,
     DependencyKind,
     IconGroup,
     IconLabel,
+    PageResource,
 )
 from adaptbook.audit.review import (
     NO_DEPENDENCY,
@@ -28,6 +30,8 @@ from adaptbook.audit.review import (
 
 ACTIVITY_SHEET = "Atividades"
 ICON_SHEET = "Icones"
+RESOURCE_SHEET = "Recursos"
+_RESOURCE_HEADER = ("pagina", "recursos", "confianca", "evidencias")
 _ACTIVITY_HEADER = (
     "id", "pagina", "rotulo", "status", "recursos", "confianca",
     "evidencias", "transcricao", "icones", "decisao", "observacao",
@@ -63,13 +67,30 @@ def export_sheet(document: AuditDocument, review: ReviewDocument, path: Path) ->
     icons = workbook.create_sheet(ICON_SHEET)
     _fill(icons, _ICON_HEADER, [_icon_row(group, review) for group in document.icon_groups])
     _choices(icons, _ICON_LABEL_COLUMN, list(_ICON_LABELS))
+    resources = workbook.create_sheet(RESOURCE_SHEET)
+    _fill(resources, _RESOURCE_HEADER, [_resource_row(item) for item in document.page_resources])
     _save(workbook, path)
     return path
+
+
+def _resource_row(resource: PageResource) -> list[object]:
+    # Só leitura: mídia fora de atividade, para conferir sem virar decisão.
+    confidences = [dependency.confidence for dependency in resource.dependencies]
+    return [
+        resource.page,
+        ", ".join(dependency.kind.value for dependency in resource.dependencies),
+        max(confidences, key=_RANK.__getitem__).value,
+        _evidence_text(resource.dependencies),
+    ]
 
 
 def _icon_row(group: IconGroup, review: ReviewDocument) -> list[object]:
     label = review.icons.get(group.sha256, group.kind)
     return [group.id, group.sha256, group.occurrences, group.example_page, label or ""]
+
+
+def _evidence_text(dependencies: tuple[Dependency, ...]) -> str:
+    return " | ".join(dict.fromkeys(e.text for d in dependencies for e in d.evidence))
 
 
 def import_sheet(path: Path, document: AuditDocument) -> ReviewDocument:
@@ -103,7 +124,7 @@ def _activity_row(activity: AuditedActivity, review: ReviewDocument) -> list[obj
         activity.status.value,
         ", ".join(dependency.kind.value for dependency in activity.dependencies),
         max(confidences, key=_RANK.__getitem__).value if confidences else "",
-        " | ".join(dict.fromkeys(e.text for d in activity.dependencies for e in d.evidence)),
+        _evidence_text(activity.dependencies),
         f"p. {transcript.page}: {transcript.label}" if transcript else "",
         ", ".join(activity.icons),
         decision.value if decision else "",

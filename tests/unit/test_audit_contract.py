@@ -56,6 +56,7 @@ def test_round_trips_document_with_portuguese_keys() -> None:
         "revisar": 0,
         "resolviveis": 0,
         "sem_transcricao": 0,
+        "recursos_pagina": 0,
     }
     assert AuditDocument.model_validate(contents) == document
 

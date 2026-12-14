@@ -95,7 +95,17 @@ SYNTHETIC_PAGES: tuple[tuple[SyntheticActivity, ...], ...] = (
             "en", "1. Naming things:", "1. Écoutez: une chaise", _AUDIO, heading="Exercises"
         ),
     ),
-    (SyntheticActivity("en", "2. A Short Reading", "Read the text.", None),),
+    # Link de áudio acima da tarefa, como o Pressbooks deixa no lugar do player:
+    # vira recurso da página, não atividade.
+    (
+        SyntheticActivity(
+            "en",
+            "2. A Short Reading",
+            "Read the text.",
+            None,
+            heading="https://livro.example.org/?p=9#audio-9-1",
+        ),
+    ),
 )
 # A faixa 3 do português fica sem transcrição de propósito.
 TRANSCRIPT_LINES = (

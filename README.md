@@ -75,7 +75,17 @@ Títulos de atividade sem número, como "¡A practicar!", entram em
 `atividade_sem_numero` e só contam no começo da linha. Rodapé e cabeçalho que se
 repetem em três páginas ou mais não viram unidade nem atividade. Link de mídia
 que ficou só na versão online (H5P, `#audio-…`) conta como dependência; se ele
-estiver fora de qualquer atividade, aparece na planilha como "Sem título".
+estiver fora de qualquer atividade, entra na aba **Recursos** da planilha, só
+para consulta. Unidade conta na primeira vez que aparece abrindo uma linha, com
+maiúscula, fora do sumário.
+
+Livros reais ficam fora do repositório. Para conferir os números congelados de
+um deles, aponte a variável para o PDF e rode o teste:
+
+```powershell
+$env:ADAPTBOOK_LIVRO_ESPANHOL = "C:\Livros\voy-en-camino.pdf"
+.\.venv\Scripts\python.exe -m pytest tests/integration/test_real_books.py
+```
 
 Sem `idiomas_vocabulario`, o mapa procura os termos de todos os idiomas do
 arquivo. Com a lista, procura só esses idiomas e o inglês, que aparece em muitos

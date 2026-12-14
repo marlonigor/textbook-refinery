@@ -1,9 +1,9 @@
 """Ajustes que só fazem sentido olhando o livro inteiro, depois de cada página.
 
-Rodapé e cabeçalho se repetem em quase toda página ("Unidad 1 - ¡A conocernos!")
-e não são títulos. Subtítulos com letra ("A. What's your name?") seguem a ordem
-do alfabeto; iniciais soltas numa tabela não seguem. Seções "Exercises" atravessam
-páginas.
+Unidade vale na primeira vez que aparece, fora do sumário. Rodapé e cabeçalho
+se repetem em quase toda página ("Unidad 1 - ¡A conocernos!") e não são títulos.
+Subtítulos com letra ("A. What's your name?") seguem a ordem do alfabeto;
+iniciais soltas numa tabela não seguem. Seções "Exercises" atravessam páginas.
 """
 
 import dataclasses
@@ -17,6 +17,8 @@ from adaptbook.vocabulary import Vocabulary
 _MARGIN_BAND = 0.08
 # O mesmo título na margem em tantas páginas já é rodapé ou cabeçalho corrido.
 _RUNNING_PAGES = 3
+# Tantas unidades diferentes numa página só acontecem no sumário.
+_CONTENTS_UNITS = 3
 # Subtítulos com letra podem pular algumas letras que o OCR perdeu (C, depois F).
 _MAX_LETTER_GAP = 3
 
@@ -28,11 +30,11 @@ def finish_markers(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> tup
     """
 
     running = _running_titles(pages)
-    sections, letters = ExerciseSections(vocabulary), _LetterSequence()
+    sections, letters, units = ExerciseSections(vocabulary), _LetterSequence(), _FirstUnits()
     finished = []
     for page in pages:
         kept = tuple(m for m in page.markers if _key(m, page) not in running)
-        kept = letters.keep(kept)
+        kept = letters.keep(units.keep(kept))
         kept += sections.markers(page.words, kept)
         finished.append(dataclasses.replace(page, markers=kept))
     return tuple(finished)
@@ -47,6 +49,29 @@ def _key(marker: PageMarker, page: MappedPage) -> tuple[MarkerType, str] | None:
 def _running_titles(pages: tuple[MappedPage, ...]) -> set[tuple[MarkerType, str] | None]:
     counts = Counter(_key(marker, page) for page in pages for marker in page.markers)
     return {key for key, total in counts.items() if key is not None and total >= _RUNNING_PAGES}
+
+
+class _FirstUnits:
+    """Fica com a primeira aparição de cada unidade e pula o sumário.
+
+    A abertura, o "Contenido" e cada "Primera Parte" repetem "Unidad 1"; só a
+    primeira marca o começo. Página com três unidades diferentes é sumário.
+    """
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+
+    def keep(self, markers: tuple[PageMarker, ...]) -> tuple[PageMarker, ...]:
+        """Devolve as marcações da página sem unidades repetidas ou de sumário."""
+
+        units = {m.label for m in markers if m.kind is MarkerType.UNIT}
+        if len(units) >= _CONTENTS_UNITS:
+            return tuple(m for m in markers if m.kind is not MarkerType.UNIT)
+        kept = tuple(
+            m for m in markers if m.kind is not MarkerType.UNIT or m.label not in self._seen
+        )
+        self._seen |= units
+        return kept
 
 
 class _LetterSequence:

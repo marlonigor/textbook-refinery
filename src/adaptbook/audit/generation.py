@@ -12,6 +12,7 @@ from adaptbook.audit.models import (
     AuditStatus,
     BoundingBox,
     IconGroup,
+    PageResource,
 )
 from adaptbook.audit.review import (
     REVIEW_SHEET,
@@ -59,12 +60,9 @@ class AuditGenerator:
 
         page_map = load_page_map(workspace.root / "02_mapa" / "mapa_paginas.json")
         folder, review = _review(workspace)
-        context, activities = _context(workspace, page_map.pages, review), list[AuditedActivity]()
-        for page in page_map.pages:
-            _raise_if_cancelled(cancel_requested, page.number)
-            activities.extend(_audit_page(page, context))
-            _report(progress, page.number, len(page_map.pages))
-        document = _document(page_map.source_file_name, activities, context.groups)
+        context = _context(workspace, page_map.pages, review)
+        activities, resources = _audit_pages(page_map.pages, context, progress, cancel_requested)
+        document = _document(page_map.source_file_name, activities, resources, context.groups)
         output_path = _write(folder, document)
         export_sheet(document, review, folder / REVIEW_SHEET)
         return output_path
@@ -85,9 +83,17 @@ def import_review(workspace: BookWorkspace) -> Path:
 
 
 def _document(
-    source: str, activities: list[AuditedActivity], groups: tuple[IconGroup, ...]
+    source: str,
+    activities: list[AuditedActivity],
+    resources: list[PageResource],
+    groups: tuple[IconGroup, ...],
 ) -> AuditDocument:
-    return AuditDocument(arquivo_origem=source, atividades=tuple(activities), grupos_icones=groups)
+    return AuditDocument(
+        arquivo_origem=source,
+        atividades=tuple(activities),
+        grupos_icones=groups,
+        recursos_pagina=tuple(resources),
+    )
 
 
 def _review(workspace: BookWorkspace) -> tuple[Path, ReviewDocument]:
@@ -116,16 +122,36 @@ def _context(
     )
 
 
+def _audit_pages(
+    pages: tuple[MappedPage, ...],
+    context: "_AuditContext",
+    progress: AuditProgressReporter | None,
+    cancel_requested: CancellationCheck | None,
+) -> tuple[list[AuditedActivity], list[PageResource]]:
+    activities, resources = list[AuditedActivity](), list[PageResource]()
+    for page in pages:
+        _raise_if_cancelled(cancel_requested, page.number)
+        activities.extend(_audit_page(page, context))
+        resources.extend(_page_resource(page, context))
+        _report(progress, page.number, len(pages))
+    return activities, resources
+
+
 def _audit_page(page: MappedPage, context: _AuditContext) -> list[AuditedActivity]:
     if page.number in context.skipped:
         return []
-    audited = [_audit_segment(segment, context) for segment in segment_page(page)]
-    # Trecho sem título só entra quando tem mídia ou link claro, para não poluir a planilha.
-    lead = leading_segment(page)
-    untitled = _audit_segment(lead, context) if lead is not None else None
-    if untitled is not None and untitled.status is AuditStatus.DEPENDENT:
-        audited.insert(0, untitled)
-    return audited
+    return [_audit_segment(segment, context) for segment in segment_page(page)]
+
+
+def _page_resource(page: MappedPage, context: _AuditContext) -> tuple[PageResource, ...]:
+    # Lista de vocabulário com áudio ou H5P fora de atividade: recurso da página, não item.
+    lead = None if page.number in context.skipped else leading_segment(page)
+    if lead is None:
+        return ()
+    detection = detect(lead, context.groups, context.vocabulary)
+    if detection.status is not AuditStatus.DEPENDENT:
+        return ()
+    return (PageResource(pagina=page.number, dependencias=detection.dependencies),)
 
 
 def _audit_segment(segment: ActivitySegment, context: _AuditContext) -> AuditedActivity:

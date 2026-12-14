@@ -86,7 +86,8 @@ def _audit_summary(output_path: Path) -> str:
     return (
         f"{summary['atividades']} atividades: {summary['dependentes']} dependentes, "
         f"{summary['revisar']} para revisar, {summary['resolviveis']} resolvíveis. "
-        f"{summary['sem_transcricao']} de áudio ou vídeo sem transcrição."
+        f"{summary['sem_transcricao']} de áudio ou vídeo sem transcrição. "
+        f"{summary['recursos_pagina']} páginas com mídia fora de atividade (aba Recursos)."
     )
 
 
