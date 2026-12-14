@@ -42,7 +42,10 @@ def test_rejects_unknown_configuration_key() -> None:
         ("livro", "nivel", "A3"),
         ("livro", "idioma_alvo", "ru"),
         ("livro", "paginas_gabarito", [0]),
-        ("modelo", "temperatura_geracao", 3.5),
+        ("modelo", "esforco", "turbo"),
+        ("modelo", "provedor", "outro"),
+        ("modelo", "nome", "Claude Opus"),
+        ("modelo", "teto_custo_usd", 0),
         ("modelo", "simultaneas", 0),
         ("modelo", "simultaneas", 500),
     ],
@@ -55,6 +58,36 @@ def test_rejects_out_of_range_values(section: str, field: str, value: object) ->
 
     with pytest.raises(ValidationError, match=field):
         AdaptbookConfiguration.model_validate(contents)
+
+
+def test_model_defaults_follow_adr_0015() -> None:
+    """Sem bloco ``modelo``, vale Claude Opus 5.5 com esforço médio e teto de US$ 5."""
+
+    model = AdaptbookConfiguration.model_validate({"livro": {"arquivo": "livro.pdf"}}).model
+
+    assert (model.provider, model.name, model.effort) == ("anthropic", "claude-opus-5-5", "medium")
+    assert model.cost_ceiling_usd == 5.0
+
+
+def test_accepts_legacy_model_block_from_older_books() -> None:
+    """Livros criados antes da etapa 4 continuam abrindo e ganham os valores novos."""
+
+    legacy = {
+        "provedor": "pendente",
+        "temperatura_deteccao": 0.0,
+        "temperatura_geracao": 0.7,
+        "simultaneas": 2,
+    }
+
+    configuration = AdaptbookConfiguration.model_validate(
+        {"livro": {"arquivo": "livro.pdf"}, "modelo": legacy}
+    )
+    written = configuration.model_dump(by_alias=True)["modelo"]
+
+    assert configuration.model.provider == "anthropic"
+    assert configuration.model.simultaneous_requests == 2
+    assert "temperatura_geracao" not in written
+    assert "provedor" in written
 
 
 def _fixed_clock() -> datetime:

@@ -1,10 +1,17 @@
 """Modelos da configuração local de cada livro."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    ValidationError,
+    model_validator,
+)
 
 from adaptbook.errors import WorkspaceValidationError
 from adaptbook.vocabulary import TermCategory, Vocabulary, load_vocabulary
@@ -12,6 +19,9 @@ from adaptbook.vocabulary import TermCategory, Vocabulary, load_vocabulary
 # Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
 TargetLanguage = Literal["de", "en", "es", "fr", "it", "pt"]
 CefrLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+ModelProvider = Literal["anthropic"]
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+_LEGACY_MODEL_KEYS = frozenset({"temperatura_deteccao", "temperatura_geracao"})
 
 
 class BookSettings(BaseModel):
@@ -68,33 +78,49 @@ class BookSettings(BaseModel):
 
 
 class ModelSettings(BaseModel):
-    """Mantém valores seguros antes de um provedor de modelo ser escolhido.
+    """Escolhe provedor, modelo, esforço e teto de custo da etapa 4 (ADR-0015).
 
-    Exemplo: ``ModelSettings()``.
+    A chave do provedor nunca fica aqui: ela mora no cofre do sistema (ADR-0013).
+
+    Exemplo: ``ModelSettings(nome="claude-sonnet-5-5", teto_custo_usd=10)``.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    provider: str = Field(
-        default="pendente", serialization_alias="provedor", validation_alias="provedor"
+    provider: ModelProvider = Field(
+        default="anthropic", serialization_alias="provedor", validation_alias="provedor"
     )
-    detection_temperature: float = Field(
-        default=0.0,
-        ge=0.0,
-        le=2.0,
-        serialization_alias="temperatura_deteccao",
-        validation_alias="temperatura_deteccao",
+    name: str = Field(
+        default="claude-opus-5-5",
+        min_length=1,
+        pattern=r"^[a-z0-9][a-z0-9.\-]*$",
+        serialization_alias="nome",
+        validation_alias="nome",
     )
-    generation_temperature: float = Field(
-        default=0.7,
-        ge=0.0,
-        le=2.0,
-        serialization_alias="temperatura_geracao",
-        validation_alias="temperatura_geracao",
+    effort: Effort = Field(
+        default="medium", serialization_alias="esforco", validation_alias="esforco"
+    )
+    cost_ceiling_usd: float = Field(
+        default=5.0,
+        gt=0.0,
+        le=1000.0,
+        serialization_alias="teto_custo_usd",
+        validation_alias="teto_custo_usd",
     )
     simultaneous_requests: int = Field(
         default=4, ge=1, le=16, serialization_alias="simultaneas", validation_alias="simultaneas"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_keys(cls, data: Any) -> Any:
+        # Livros criados antes da etapa 4 têm temperaturas e o provedor "pendente".
+        if not isinstance(data, dict):
+            return data
+        cleaned = {key: value for key, value in data.items() if key not in _LEGACY_MODEL_KEYS}
+        if cleaned.get("provedor") == "pendente":
+            del cleaned["provedor"]
+        return cleaned
 
 
 class AdaptbookConfiguration(BaseModel):
