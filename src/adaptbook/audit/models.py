@@ -184,6 +184,18 @@ class AuditedActivity(BaseModel):
         return any(dependency.kind in _MEDIA for dependency in self.dependencies)
 
 
+class PageResource(BaseModel):
+    """Mídia ou link fora de qualquer atividade, guardado como recurso da página.
+
+    Exemplo: ``PageResource(pagina=21, dependencias=(dependencia,))``.
+    """
+
+    model_config = _CONTRACT
+
+    page: int = Field(alias="pagina", ge=1)
+    dependencies: tuple[Dependency, ...] = Field(alias="dependencias", min_length=1)
+
+
 class AuditDocument(BaseModel):
     """Resultado completo da auditoria de um livro.
 
@@ -196,6 +208,7 @@ class AuditDocument(BaseModel):
     source_file_name: str = Field(alias="arquivo_origem", min_length=1)
     activities: tuple[AuditedActivity, ...] = Field(alias="atividades")
     icon_groups: tuple[IconGroup, ...] = Field(default=(), alias="grupos_icones")
+    page_resources: tuple[PageResource, ...] = Field(default=(), alias="recursos_pagina")
 
     @model_validator(mode="before")
     @classmethod
@@ -239,6 +252,7 @@ class AuditDocument(BaseModel):
                 activity.needs_media() and activity.transcript is None
                 for activity in self.activities
             ),
+            "recursos_pagina": len(self.page_resources),
         }
 
 

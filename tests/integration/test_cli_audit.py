@@ -34,6 +34,7 @@ def test_audits_synthetic_book_end_to_end(tmp_path: Path) -> None:
         "revisar": 2,
         "resolviveis": 8,
         "sem_transcricao": 6,
+        "recursos_pagina": 1,
     }
     assert audit["grupos_icones"][0]["ocorrencias"] == 4
     assert "Auditando página 10 de 10..." in result.stdout
@@ -202,3 +203,15 @@ def test_vocabulary_languages_limit_what_the_map_reads(tmp_path: Path) -> None:
     labels = {activity["rotulo"] for activity in _activities(workspace)}
     assert {"Exercise 1", "Exercice II"} <= labels
     assert not any(label.startswith("Aufgabe") for label in labels)
+
+
+def test_media_outside_activities_goes_to_resource_sheet(tmp_path: Path) -> None:
+    """O link de áudio acima da tarefa entra na aba Recursos, não em Atividades."""
+
+    workspace = _mapped_workspace(tmp_path)
+    CliRunner().invoke(app, ["audit", str(workspace)])
+
+    sheet = load_workbook(workspace / "03_auditoria" / "revisao.xlsx")["Recursos"]
+    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    assert rows == [(9, "audio", "alta", "https://livro.example.org/?p=9#audio-9-1")]
+    assert not any(activity["id"].endswith("a00") for activity in _activities(workspace))
