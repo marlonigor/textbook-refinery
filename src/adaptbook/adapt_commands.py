@@ -8,6 +8,7 @@ import typer
 from adaptbook.adaptation.estimate import UnknownModelPriceError
 from adaptbook.adaptation.model_port import AdaptationModel
 from adaptbook.adaptation.planning import AdaptationPlan, plan_adaptation
+from adaptbook.adaptation.report import report_lines
 from adaptbook.adaptation.review import apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError
 from adaptbook.adaptation.runner import Outcome, RunSummary
@@ -79,6 +80,21 @@ def review_adaptations(workspace_root: _Folder) -> None:
     )
     if counts.redo:
         typer.echo("Para refazer, rode adaptbook adapt PASTA --refazer.")
+
+
+def adaptation_report(workspace_root: _Folder) -> None:
+    """Mostra tokens, custo e situação das adaptações, sem texto do livro.
+
+    Exemplo: ``adaptbook relatorio-adaptacoes trabalho/livro``.
+    """
+
+    try:
+        BookWorkspaceLoader().load(workspace_root)
+        lines = report_lines(workspace_root)
+    except _PLAN_ERRORS as error:
+        _fail(error)
+    for line in lines:
+        typer.echo(line)
 
 
 def _write_review_files(workspace_root: Path) -> None:

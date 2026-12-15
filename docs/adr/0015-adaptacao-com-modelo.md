@@ -30,3 +30,11 @@ O aplicativo deve servir para textbooks de qualquer idioma, então nenhuma regra
 ## Consequências
 
 O custo por atividade fica perto de US$ 0,08 com o modelo padrão. O teto padrão de US$ 5 cobre o livro de francês, mas o livro de espanhol, com quase 300 itens dependentes, passa dele: a estimativa avisa antes do envio e a pessoa sobe o teto no `config.yaml` se quiser seguir. Livros sem transcrição geram mais revisão humana, e a planilha mostra isso logo na estimativa.
+
+## Números reais
+
+Pendente: a primeira rodada com o livro de francês preenche esta seção com a
+saída de `adaptbook relatorio-adaptacoes` (chamadas, tokens médios, custo por
+folha, tentativas e taxa de aprovação). Se o custo por folha ou os tokens de
+saída ficarem longe da estimativa, os valores de `adaptation/estimate.py`
+mudam junto.

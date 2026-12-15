@@ -117,6 +117,8 @@ coluna `decisao`, marque `aprovar` ou `refazer` e explique em
 `observacao_pessoa`. Salve, feche o Excel e rode `revisar-adaptacoes`. Depois,
 `adapt --refazer` envia só as marcadas, com a sua observação. Folha com
 `revisao_obrigatoria` igual a `sim` tem conteúdo que não veio do livro.
+`relatorio-adaptacoes` mostra chamadas, tokens, custo por folha e a situação de
+cada atividade, sem texto do livro.
 
 ## Verificação do projeto
 
