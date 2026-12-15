@@ -31,6 +31,14 @@ atividades dependem de áudio, vídeo, link ou aplicativo, quantas precisam de
 revisão e quantas já funcionam só com o PDF. **Abrir planilha** abre
 `03_auditoria/revisao.xlsx` no Excel para você conferir e decidir.
 
+Depois da auditoria aparece o bloco **Adaptações**. **Adaptar atividades** pede a
+chave da Anthropic na primeira vez (ela fica no Gerenciador de Credenciais do
+Windows), mostra a estimativa de custo e só envia se você confirmar. A barra
+mostra a atividade atual e **Cancelar** para antes da próxima; o que já ficou
+pronto fica salvo. **Abrir prévia** mostra as folhas adaptadas, **Abrir planilha
+de adaptações** abre a revisão, **Importar revisão** lê aprovar e refazer, e
+**Refazer marcadas** reenvia só as marcadas, com a sua observação.
+
 Para continuar um livro depois de fechar o programa, use **Abrir livro iniciado** e escolha a pasta `trabalho/<nome-do-livro>/`. Selecionar de novo o mesmo PDF também reabre a área existente.
 
 ## Também pela linha de comando

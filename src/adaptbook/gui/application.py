@@ -1,60 +1,27 @@
-"""Janela principal: criar ou retomar a área de um livro, mapear e auditar."""
+"""Janela principal: criar ou retomar a área de um livro, mapear, auditar e adaptar."""
 
 import threading
 import tkinter as tk
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from tkinter import ttk
 
-from adaptbook.audit.generation import AuditCancelledError, AuditGenerator
-from adaptbook.audit.review import ReviewError
-from adaptbook.gui.adapters import (
-    ExplorerWorkspaceOpener,
-    ThreadBackgroundRunner,
-    TkPdfPathSelector,
-    TkUserNotifier,
-    TkWorkspaceFolderSelector,
-)
+from adaptbook.audit.generation import AuditCancelledError
+from adaptbook.gui.adaptation_panel import AdaptationPanel, adaptation_preview_path
 from adaptbook.gui.artifacts import audit_path, audit_summary, page_map_path, review_sheet_path
+from adaptbook.gui.errors import EXPECTED_ERRORS
 from adaptbook.gui.layout import build_feedback, build_heading, build_steps
-from adaptbook.gui.ports import DesktopApplicationDependencies, PageMapCreator
+from adaptbook.gui.ports import DesktopApplicationDependencies, LongStep
 from adaptbook.gui.theme import apply_theme
-from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import (
     PageMapCancelledError,
-    PageMapGenerator,
-    PageMapProgressReporter,
 )
-from adaptbook.page_map.reading import PageMapReadError
 from adaptbook.workspace import (
     BookWorkspace,
-    BookWorkspaceInitializer,
-    BookWorkspaceLoader,
     WorkspaceAlreadyExistsError,
-    WorkspaceValidationError,
 )
 
 _STEP_NAMES = ("Livro", "Mapa", "Auditoria", "Adaptações", "PDF final")
-_EXPECTED_ERRORS = (
-    OSError,
-    PageMapExtractionError,
-    PageMapReadError,
-    ReviewError,
-    WorkspaceValidationError,
-)
-
-
-@dataclass(frozen=True, slots=True)
-class _LongStep:
-    """Textos e retornos de uma etapa que roda em segundo plano."""
-
-    creator: PageMapCreator
-    step_message: str
-    status: str
-    on_progress: PageMapProgressReporter
-    on_success: Callable[[Path], None]
-    on_error: Callable[[Exception], None]
 
 
 class AdaptbookDesktopApplication:
@@ -74,6 +41,7 @@ class AdaptbookDesktopApplication:
         self._cancel_event = threading.Event()
         self._busy = False
         self._step_labels: list[ttk.Label] = []
+        self._adaptation: AdaptationPanel | None = None
         apply_theme(root)
         self._build_layout()
 
@@ -115,6 +83,18 @@ class AdaptbookDesktopApplication:
 
         return self._busy
 
+    @property
+    def book_workspace(self) -> BookWorkspace | None:
+        """Livro aberto na janela, se houver."""
+
+        return self._book_workspace
+
+    @property
+    def adaptation(self) -> AdaptationPanel | None:
+        """Painel da etapa 4, quando a janela tem as integrações dela."""
+
+        return self._adaptation
+
     def select_pdf(self) -> None:
         """Cria a área do PDF escolhido ou reabre a que já existe.
 
@@ -132,7 +112,7 @@ class AdaptbookDesktopApplication:
             message = "Este livro já tinha uma área de trabalho. Reabri para você continuar."
             self._reopen_workspace(error.workspace_root, message)
             return
-        except _EXPECTED_ERRORS as error:
+        except EXPECTED_ERRORS as error:
             self._show_error("Não foi possível criar a área de trabalho.", error)
             return
         self._show_workspace(
@@ -172,8 +152,8 @@ class AdaptbookDesktopApplication:
         workspace = self._book_workspace
         if workspace is None or self._busy:
             return
-        self._start_step(
-            _LongStep(
+        self.start_long_step(
+            LongStep(
                 self._dependencies.page_map_creator,
                 "Etapa 2 de 5: preparando o mapa.",
                 "Lendo o PDF. A janela continua livre e você pode cancelar.",
@@ -193,8 +173,8 @@ class AdaptbookDesktopApplication:
         workspace = self._book_workspace
         if workspace is None or self._busy or not page_map_path(workspace).is_file():
             return
-        self._start_step(
-            _LongStep(
+        self.start_long_step(
+            LongStep(
                 self._dependencies.audit_creator,
                 "Etapa 3 de 5: preparando a auditoria.",
                 "Procurando áudio, vídeo, links e aplicativos. Você pode cancelar.",
@@ -228,9 +208,14 @@ class AdaptbookDesktopApplication:
             return
         self._cancel_event.set()
         self._cancel_button.state(["disabled"])
-        self._status.set("Cancelando depois da página atual. Nenhum arquivo será alterado.")
+        self._status.set("Cancelando. O que já terminou fica salvo; o resto não é alterado.")
 
-    def _start_step(self, step: "_LongStep", workspace: BookWorkspace) -> None:
+    def start_long_step(self, step: LongStep, workspace: BookWorkspace) -> None:
+        """Roda a etapa em segundo plano com barra e botão de cancelar.
+
+        Exemplo: ``application.start_long_step(step, workspace)``.
+        """
+
         self._cancel_event.clear()
         self._set_busy(True)
         self._progress.set(0.0)
@@ -243,6 +228,45 @@ class AdaptbookDesktopApplication:
             step.on_success,
             step.on_error,
         )
+
+    def end_long_step(self, step_message: str, status: str) -> None:
+        """Libera a janela e mostra o resultado da etapa.
+
+        Exemplo: ``application.end_long_step("Etapa 4 de 5: pronta.", "Prontas: 9.")``.
+        """
+
+        self._set_busy(False)
+        self._step_message.set(step_message)
+        self._status.set(status)
+
+    def complete_step(self, completed: int, status: str) -> None:
+        """Libera a janela e marca as etapas até ``completed`` como concluídas.
+
+        Exemplo: ``application.complete_step(4, "Prontas: 9.")``.
+        """
+
+        self._set_busy(False)
+        self._mark_steps_completed(completed)
+        self._progress.set(100.0)
+        self._status.set(status)
+
+    def report_progress(self, percent: float, step_message: str) -> None:
+        """Atualiza a barra e a frase de progresso.
+
+        Exemplo: ``application.report_progress(50.0, "Etapa 4 de 5: atividade 3 de 6.")``.
+        """
+
+        self._progress.set(percent)
+        self._step_message.set(step_message)
+
+    def report_error(self, status: str, error: Exception) -> None:
+        """Libera a janela e mostra o erro numa caixa.
+
+        Exemplo: ``application.report_error("Falhou.", error)``.
+        """
+
+        self._set_busy(False)
+        self._show_error(status, error)
 
     def _build_layout(self) -> None:
         body = ttk.Frame(self._root, style="Body.TFrame", padding=32)
@@ -260,6 +284,10 @@ class AdaptbookDesktopApplication:
         self._progress_bar = build_feedback(
             panel, self._progress, (self._step_message, self._status), self._workspace
         )
+        adaptation = self._dependencies.adaptation
+        if adaptation is not None:
+            opener = self._dependencies.opener
+            self._adaptation = AdaptationPanel(self, adaptation, opener, panel)
 
     def _build_book_actions(self, panel: ttk.Frame) -> None:
         actions = ttk.Frame(panel, style="Surface.TFrame")
@@ -300,7 +328,7 @@ class AdaptbookDesktopApplication:
     def _reopen_workspace(self, workspace_root: Path, message: str) -> None:
         try:
             workspace = self._dependencies.loader.load(workspace_root)
-        except _EXPECTED_ERRORS as error:
+        except EXPECTED_ERRORS as error:
             self._show_error("Não foi possível abrir a área de trabalho.", error)
             return
         self._show_workspace(workspace, message)
@@ -312,10 +340,17 @@ class AdaptbookDesktopApplication:
             widget.grid()
         for widget in (self._audit_button, self._review_sheet_button):
             widget.grid_remove()
+        if self._adaptation is not None:
+            self._adaptation.hide()
         self._workspace.set(str(workspace.root))
         self._status.set(f"{message} {self._restore_progress(workspace)}".strip())
 
     def _restore_progress(self, workspace: BookWorkspace) -> str:
+        if self._adaptation is not None and adaptation_preview_path(workspace).is_file():
+            self._show_audit_buttons()
+            self._mark_steps_completed(4)
+            self._progress.set(100.0)
+            return "Há adaptações feitas; abra a prévia ou continue adaptando."
         if audit_path(workspace).is_file():
             self._show_audit_buttons()
             self._mark_steps_completed(3)
@@ -332,6 +367,8 @@ class AdaptbookDesktopApplication:
     def _show_audit_buttons(self) -> None:
         self._audit_button.grid()
         self._review_sheet_button.grid()
+        if self._adaptation is not None:
+            self._adaptation.show()
 
     def _mark_steps_completed(self, completed: int) -> None:
         for index, (label, name) in enumerate(zip(self._step_labels, _STEP_NAMES, strict=True)):
@@ -353,6 +390,8 @@ class AdaptbookDesktopApplication:
         ):
             button.state(state)
         self._cancel_button.state(["!disabled"])
+        if self._adaptation is not None:
+            self._adaptation.set_busy(busy)
         if busy:
             self._cancel_button.grid()
         else:
@@ -418,7 +457,7 @@ class AdaptbookDesktopApplication:
         self._status.set(status)
         message = (
             str(error)
-            if isinstance(error, _EXPECTED_ERRORS)
+            if isinstance(error, EXPECTED_ERRORS)
             else f"Erro inesperado ({type(error).__name__}): {error}. Tente de novo."
         )
         self._dependencies.notifier.show_error("Adaptbook", message)
@@ -428,24 +467,3 @@ def _button(
     parent: ttk.Frame, text: str, command: Callable[[], None], kind: str = "Primary"
 ) -> ttk.Button:
     return ttk.Button(parent, text=text, style=f"{kind}.TButton", command=command)
-
-
-def run_desktop_application() -> None:
-    """Abre a interface gráfica com as dependências reais de produção.
-
-    Exemplo: ``run_desktop_application()``.
-    """
-
-    root = tk.Tk()
-    dependencies = DesktopApplicationDependencies(
-        initializer=BookWorkspaceInitializer(),
-        loader=BookWorkspaceLoader(),
-        pdf_selector=TkPdfPathSelector(),
-        folder_selector=TkWorkspaceFolderSelector(),
-        notifier=TkUserNotifier(root),
-        opener=ExplorerWorkspaceOpener(),
-        page_map_creator=PageMapGenerator(),
-        audit_creator=AuditGenerator(),
-        runner=ThreadBackgroundRunner(root),
-    )
-    AdaptbookDesktopApplication(root, dependencies).run()

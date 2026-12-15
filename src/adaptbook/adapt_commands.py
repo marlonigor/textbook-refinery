@@ -7,12 +7,13 @@ import typer
 
 from adaptbook.adaptation.estimate import UnknownModelPriceError
 from adaptbook.adaptation.model_port import AdaptationModel
-from adaptbook.adaptation.models import TextSource
 from adaptbook.adaptation.planning import AdaptationPlan, plan_adaptation
 from adaptbook.adaptation.review import apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError
-from adaptbook.adaptation.runner import AdaptationRunner, Outcome, RunSummary
+from adaptbook.adaptation.runner import Outcome, RunSummary
+from adaptbook.adaptation.service import AdaptationService
 from adaptbook.adaptation.storage import AdaptationStorageError
+from adaptbook.adaptation.texts import plan_lines, summary_line
 from adaptbook.audit.review import ReviewError
 from adaptbook.configuration import ModelSettings
 from adaptbook.errors import WorkspaceValidationError
@@ -20,12 +21,6 @@ from adaptbook.page_map.reading import PageMapReadError
 from adaptbook.providers.credentials import CredentialError
 from adaptbook.workspace import BookWorkspaceLoader
 
-_SOURCE_NAMES = {
-    TextSource.ORIGINAL: "transcrição do livro",
-    TextSource.PROVIDED: "transcrição colada por você",
-    TextSource.CREATED: "texto criado pelo modelo (revisão obrigatória)",
-    TextSource.NONE: "sem texto-base (link, H5P ou aplicativo)",
-}
 _PLAN_ERRORS = (
     AdaptationStorageError,
     OSError,
@@ -44,10 +39,6 @@ _RedoOnly = Annotated[
     bool, typer.Option("--refazer", help="Envia só as atividades marcadas como refazer.")
 ]
 _AssumeYes = Annotated[bool, typer.Option("--sim", help="Envia sem pedir confirmação.")]
-_CEILING_WARNING = (
-    "A estimativa passa do teto. A rodada para quando chegar nele. "
-    "Para seguir, suba teto_custo_usd no config.yaml."
-)
 
 
 def adapt(
@@ -110,11 +101,9 @@ def _plan(workspace_root: Path, redo_only: bool) -> AdaptationPlan:
 
 def _run(plan: AdaptationPlan) -> RunSummary:
     try:
-        model = create_model(plan.configuration.model)
+        summary = AdaptationService(create_model).run(plan, progress=_report_progress)
     except CredentialError as error:
         _fail(error)
-    runner = AdaptationRunner(model, plan.workspace_root, plan.configuration.book.vocabulary())
-    summary = runner.run(plan, progress=_report_progress)
     _write_review_files(plan.workspace_root)
     return summary
 
@@ -135,27 +124,8 @@ def create_model(settings: ModelSettings) -> AdaptationModel:
 
 
 def _show_plan(plan: AdaptationPlan) -> None:
-    typer.echo(f"Atividades para enviar: {len(plan.activities)}")
-    for source, count in sorted(plan.sources().items()):
-        typer.echo(f"  {count} com {_SOURCE_NAMES[source]}")
-    if plan.done:
-        typer.echo(f"Já prontas ou aprovadas, puladas: {len(plan.done)}")
-    if plan.undecided:
-        typer.echo(f"Sem decisão na revisão, de fora: {len(plan.undecided)}")
-    _show_cost(plan)
-
-
-def _show_cost(plan: AdaptationPlan) -> None:
-    estimate, model = plan.estimate, plan.configuration.model
-    typer.echo(
-        f"Estimativa com {model.name}: {estimate.input_tokens} tokens de entrada, "
-        f"{estimate.output_tokens} de saída, US$ {estimate.usd:.2f} "
-        f"(até US$ {estimate.worst_case_usd:.2f} com novas tentativas)."
-    )
-    ceiling = model.cost_ceiling_usd
-    typer.echo(f"Gasto no livro até agora: US$ {plan.spent_usd:.2f} de US$ {ceiling:.2f}.")
-    if plan.spent_usd + estimate.usd > ceiling:
-        typer.echo(_CEILING_WARNING)
+    for line in plan_lines(plan):
+        typer.echo(line)
 
 
 def _question(plan: AdaptationPlan) -> str:
@@ -168,10 +138,7 @@ def _report_progress(done: int, total: int, activity_id: str, outcome: Outcome) 
 
 
 def _show_summary(summary: RunSummary) -> None:
-    typer.echo(
-        f"Prontas: {summary.count(Outcome.READY)}. Falharam: {summary.count(Outcome.FAILED)}. "
-        f"Custo desta rodada: US$ {summary.spent_usd:.2f}."
-    )
+    typer.echo(summary_line(summary))
     if summary.stop_reason:
         typer.echo(
             f"Rodada interrompida: {summary.stop_reason}. Rode de novo para continuar.", err=True

@@ -10,7 +10,13 @@ from pathlib import Path
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.gui.adapters import ThreadBackgroundRunner
 from adaptbook.gui.application import AdaptbookDesktopApplication
-from adaptbook.gui.ports import BackgroundWork, DesktopApplicationDependencies, PageMapCreator
+from adaptbook.gui.ports import (
+    AdaptationDependencies,
+    BackgroundRunner,
+    BackgroundWork,
+    DesktopApplicationDependencies,
+    PageMapCreator,
+)
 from adaptbook.page_map.generation import (
     CancellationCheck,
     PageMapCancelledError,
@@ -360,7 +366,8 @@ def _application(  # noqa: PLR0913
     opener: FakeWorkspaceOpener | None = None,
     page_map_creator: PageMapCreator | None = None,
     folder_selector: FakeFolderSelector | None = None,
-    runner: ImmediateRunner | None = None,
+    runner: BackgroundRunner | None = None,
+    adaptation: AdaptationDependencies | None = None,
 ) -> AdaptbookDesktopApplication:
     dependencies = DesktopApplicationDependencies(
         initializer=BookWorkspaceInitializer(clock=_fixed_clock),
@@ -372,6 +379,7 @@ def _application(  # noqa: PLR0913
         page_map_creator=page_map_creator or FakePageMapCreator(),
         audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
+        adaptation=adaptation,
     )
     return AdaptbookDesktopApplication(root, dependencies)
 

@@ -1,6 +1,6 @@
 """Ponto de entrada para iniciar a interface gráfica diretamente."""
 
-from adaptbook.gui.application import run_desktop_application
+from adaptbook.gui.main import run_desktop_application
 
 
 def main() -> None:

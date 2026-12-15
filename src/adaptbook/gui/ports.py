@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from adaptbook.adaptation.planning import AdaptationPlan
+from adaptbook.adaptation.runner import ProgressReporter, RunSummary
 from adaptbook.page_map.generation import CancellationCheck, PageMapProgressReporter
 from adaptbook.workspace import BookWorkspace, BookWorkspaceInitializer, BookWorkspaceLoader
 
@@ -85,6 +87,77 @@ class BackgroundRunner(Protocol):
         """Inicia o trabalho e retorna logo; os callbacks rodam depois, na thread da tela."""
 
 
+class KeyStore(Protocol):
+    """Define o acesso à chave do provedor no cofre do sistema.
+
+    Exemplo: ``keys.has_key()``.
+    """
+
+    def has_key(self) -> bool:
+        """Diz se há chave gravada (ou na variável de ambiente)."""
+
+    def save_key(self, key: str) -> None:
+        """Grava a chave; levanta ``CredentialError`` se o cofre falhar."""
+
+
+class AdaptationDialogs(Protocol):
+    """Define as perguntas da etapa 4: a chave e a confirmação do envio.
+
+    Exemplo: ``dialogs.confirm("Adaptbook", "Enviar 9 atividades?")``.
+    """
+
+    def ask_key(self) -> str | None:
+        """Pede a chave sem mostrá-la; ``None`` se a pessoa cancelar."""
+
+    def confirm(self, title: str, message: str) -> bool:
+        """Pergunta sim ou não e devolve a resposta."""
+
+
+class AdaptationWork(Protocol):
+    """Define o plano e a rodada da etapa 4 para a janela.
+
+    Exemplo: ``work.run(work.plan(workspace), progress, cancel_event.is_set)``.
+    """
+
+    def plan(self, workspace: BookWorkspace, redo_only: bool = False) -> AdaptationPlan:
+        """Monta a rodada sem chamar o modelo."""
+
+    def run(
+        self,
+        plan: AdaptationPlan,
+        progress: ProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> RunSummary:
+        """Envia as atividades ao modelo e grava o estado de cada uma."""
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptationDependencies:
+    """Integrações da etapa 4 na janela.
+
+    Exemplo: ``AdaptationDependencies(AdaptationService(create_model), keys, dialogs)``.
+    """
+
+    work: AdaptationWork
+    keys: KeyStore
+    dialogs: AdaptationDialogs
+
+
+@dataclass(frozen=True, slots=True)
+class LongStep:
+    """Textos e retornos de uma etapa que roda em segundo plano.
+
+    Exemplo: ``LongStep(creator, "Etapa 2 de 5", "Lendo", progresso, sucesso, erro)``.
+    """
+
+    creator: PageMapCreator
+    step_message: str
+    status: str
+    on_progress: PageMapProgressReporter
+    on_success: Callable[[Path], None]
+    on_error: Callable[[Exception], None]
+
+
 @dataclass(frozen=True, slots=True)
 class DesktopApplicationDependencies:
     """Agrupa as integrações injetadas na janela principal.
@@ -101,3 +174,4 @@ class DesktopApplicationDependencies:
     page_map_creator: PageMapCreator
     audit_creator: PageMapCreator
     runner: BackgroundRunner
+    adaptation: AdaptationDependencies | None = None
