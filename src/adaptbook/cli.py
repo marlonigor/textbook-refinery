@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from adaptbook.adapt_commands import adapt
 from adaptbook.audit.generation import AuditGenerator, import_review
 from adaptbook.audit.models import AuditDocument
 from adaptbook.audit.review import REVIEW_SHEET, ReviewError
@@ -20,6 +21,7 @@ from adaptbook.workspace import (
 
 app = typer.Typer(help="Cria textbooks autossuficientes para estudo local.", no_args_is_help=True)
 app.add_typer(key_app, name="chave")
+app.command()(adapt)
 
 
 @app.command()
