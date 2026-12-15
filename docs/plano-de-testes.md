@@ -39,3 +39,47 @@ ligada a uma dependência que não é de áudio nem de vídeo são recusados. Os
 testes golden medem recall e falsos positivos nos dois livros reais quando a
 variável de ambiente aponta para eles.
 
+
+## Marco 4 — adaptações com modelo
+
+Nenhum teste automático chama o modelo. Um modelo falso responde no lugar do
+provedor, e o livro sintético da etapa 3 alimenta a rodada inteira.
+
+Os testes unitários validam o contrato de `04_adaptacao/atividades/<id>.json`,
+a seleção das atividades, os trechos enviados, a estimativa, o validador
+(menção a áudio ou link, idioma do texto-base, troca de habilidade) e o
+adaptador da Anthropic com cliente falso. Os testes de integração cobrem
+`adapt --estimar`, a confirmação, o teto de custo, a queda do provedor, a nova
+tentativa com o motivo da reprovação, o `--refazer` com a observação da pessoa,
+a prévia, a planilha de revisão, `revisar-adaptacoes` e `relatorio-adaptacoes`.
+Os testes da janela cobrem chave, confirmação, progresso, cancelamento e
+revisão com o Tk real.
+
+O teste golden `test_french_book_estimate_fits_default_ceiling` roda a
+estimativa no livro de francês, sem custo, quando `ADAPTBOOK_LIVRO_FRANCES`
+aponta para o PDF.
+
+### Roteiro com o livro de francês (gasta créditos)
+
+Rode no Windows, na pasta do livro que você já auditou. A rodada custa por
+volta de US$ 0,08 por atividade com `claude-opus-5-5`.
+
+1. `adaptbook chave gravar` e depois `adaptbook chave testar PASTA`.
+2. `adaptbook adapt PASTA --estimar`. Anote quantas atividades vão e a estimativa.
+3. Para uma ou duas atividades de áudio, cole o texto que você tiver em
+   `04_adaptacao/transcricoes/<id>.txt`. As outras saem com texto criado.
+4. `adaptbook adapt PASTA` (ou **Adaptar atividades** na janela) e confirme.
+5. Abra `04_adaptacao/previa.html` e confira em cada folha:
+   - o selo "Material adaptado" e a frase da troca de habilidade;
+   - nenhuma menção a áudio, faixa, vídeo, QR ou site no enunciado;
+   - texto-base e itens em francês, no nível da unidade;
+   - o gabarito cobre todos os itens;
+   - folha com texto criado traz a marca de revisão obrigatória.
+6. Na planilha `revisao_adaptacoes.xlsx`, marque `aprovar` ou `refazer` com uma
+   observação. Rode `revisar-adaptacoes` e depois `adapt --refazer`.
+7. Rode `adaptbook relatorio-adaptacoes PASTA` e cole a saída na conversa. Os
+   números vão para a seção "Números reais" do ADR-0015.
+
+Critérios para fechar o marco: custo real dentro da estimativa (até o pior
+caso), pelo menos 80% das folhas aprovadas na primeira rodada e nenhuma folha
+com menção a recurso externo.

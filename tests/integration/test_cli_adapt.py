@@ -287,3 +287,33 @@ def test_round_survives_locked_review_sheet(
     assert result.exit_code == 0, result.output
     assert "Não consegui gravar os arquivos de revisão" in result.stderr
     assert f"Prontas: {_DEPENDENT}." in result.output
+
+
+def test_report_shows_real_tokens_and_cost(workspace: Path, model: _FakeModel) -> None:
+    """O relatório soma o registro de chamadas e os estados, sem texto do livro."""
+
+    empty = CliRunner().invoke(app, ["relatorio-adaptacoes", str(workspace)])
+    assert CliRunner().invoke(app, ["adapt", str(workspace), "--sim"]).exit_code == 0
+
+    result = CliRunner().invoke(app, ["relatorio-adaptacoes", str(workspace)])
+
+    assert "Nenhuma adaptação feita ainda" in empty.output
+    assert result.exit_code == 0, result.output
+    assert f"Chamadas ao modelo: {_DEPENDENT} (ok {_DEPENDENT})." in result.output
+    assert "Modelos que responderam: claude-opus-5-5." in result.output
+    assert f"Tokens de saída: {_DEPENDENT * 1000} (média 1000)." in result.output
+    assert f"Atividades: {_DEPENDENT} (pronta {_DEPENDENT})." in result.output
+    assert "Custo por folha gerada: US$ 0.0300." in result.output
+
+
+def test_report_rejects_corrupt_log(workspace: Path) -> None:
+    """Registro quebrado vira erro com o caminho, código 2."""
+
+    log = workspace / "logs" / "modelo.jsonl"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("{\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["relatorio-adaptacoes", str(workspace)])
+
+    assert result.exit_code == 2
+    assert "modelo.jsonl" in result.stderr
