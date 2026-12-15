@@ -9,6 +9,8 @@ from adaptbook.adaptation.estimate import UnknownModelPriceError
 from adaptbook.adaptation.model_port import AdaptationModel
 from adaptbook.adaptation.models import TextSource
 from adaptbook.adaptation.planning import AdaptationPlan, plan_adaptation
+from adaptbook.adaptation.review import apply_review, refresh_review_files
+from adaptbook.adaptation.review_sheet import AdaptationReviewError
 from adaptbook.adaptation.runner import AdaptationRunner, Outcome, RunSummary
 from adaptbook.adaptation.storage import AdaptationStorageError
 from adaptbook.audit.review import ReviewError
@@ -69,6 +71,35 @@ def adapt(
     _show_summary(_run(plan))
 
 
+def review_adaptations(workspace_root: _Folder) -> None:
+    """Importa aprovar e refazer da planilha e regrava a prévia.
+
+    Exemplo: ``adaptbook revisar-adaptacoes trabalho/livro``.
+    """
+
+    try:
+        BookWorkspaceLoader().load(workspace_root)
+        counts = apply_review(workspace_root)
+    except (*_PLAN_ERRORS, AdaptationReviewError) as error:
+        _fail(error)
+    typer.echo(
+        f"Atividades atualizadas: {counts.changed}. Aprovadas: {counts.approved}. "
+        f"Para refazer: {counts.redo}."
+    )
+    if counts.redo:
+        typer.echo("Para refazer, rode adaptbook adapt PASTA --refazer.")
+
+
+def _write_review_files(workspace_root: Path) -> None:
+    try:
+        files = refresh_review_files(workspace_root)
+    except (AdaptationReviewError, AdaptationStorageError, OSError) as error:
+        typer.echo(f"Não consegui gravar os arquivos de revisão: {error}", err=True)
+        return
+    typer.echo(f"Prévia: {files.preview}")
+    typer.echo(f"Planilha de revisão: {files.sheet}")
+
+
 def _plan(workspace_root: Path, redo_only: bool) -> AdaptationPlan:
     try:
         workspace = BookWorkspaceLoader().load(workspace_root)
@@ -83,7 +114,9 @@ def _run(plan: AdaptationPlan) -> RunSummary:
     except CredentialError as error:
         _fail(error)
     runner = AdaptationRunner(model, plan.workspace_root, plan.configuration.book.vocabulary())
-    return runner.run(plan, progress=_report_progress)
+    summary = runner.run(plan, progress=_report_progress)
+    _write_review_files(plan.workspace_root)
+    return summary
 
 
 def create_model(settings: ModelSettings) -> AdaptationModel:

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 import yaml
+from openpyxl import load_workbook
 from synthetic_book import write_synthetic_book
 from typer.testing import CliRunner
 
@@ -19,6 +20,7 @@ from adaptbook.adaptation.model_port import (
 from adaptbook.adaptation.models import AdaptationStatus, AdaptedSheet, TextSource
 from adaptbook.adaptation.planning import plan_adaptation
 from adaptbook.adaptation.request import AdaptationRequest
+from adaptbook.adaptation.review_sheet import AdaptationReviewError
 from adaptbook.adaptation.runner import AdaptationRunner, Outcome
 from adaptbook.adaptation.storage import read_record, write_record
 from adaptbook.cli import app
@@ -232,3 +234,56 @@ def test_redo_sends_only_marked_activity_with_reviewer_note(
 def _activity_ids(root: Path) -> list[str]:
     plan = plan_adaptation(BookWorkspaceLoader().load(root))
     return [item.request.activity_id for item in plan.activities]
+
+
+def test_round_writes_review_files_and_imports_choices(workspace: Path, model: _FakeModel) -> None:
+    """A rodada grava prévia e planilha, e revisar-adaptacoes importa as escolhas."""
+
+    result = CliRunner().invoke(app, ["adapt", str(workspace), "--sim"])
+    assert result.exit_code == 0, result.output
+    assert "Planilha de revisão:" in result.output
+    assert (workspace / "04_adaptacao" / "previa.html").exists()
+    sheet_path = workspace / "04_adaptacao" / "revisao_adaptacoes.xlsx"
+    workbook = load_workbook(sheet_path)
+    workbook["Adaptacoes"]["K2"] = "refazer"
+    workbook["Adaptacoes"]["L2"] = "mais curto"
+    workbook.save(sheet_path)
+
+    reviewed = CliRunner().invoke(app, ["revisar-adaptacoes", str(workspace)])
+
+    assert reviewed.exit_code == 0, reviewed.output
+    assert "Para refazer: 1." in reviewed.output
+    assert "--refazer" in reviewed.output
+    first = _activity_ids_sorted(workspace)[0]
+    record = read_record(workspace, first)
+    assert record is not None and record.status is AdaptationStatus.REDO
+
+
+def test_review_command_reports_missing_sheet(workspace: Path) -> None:
+    """Sem rodada antes, o comando explica e sai com código 2."""
+
+    result = CliRunner().invoke(app, ["revisar-adaptacoes", str(workspace)])
+
+    assert result.exit_code == 2
+    assert "Rode adaptbook adapt antes" in result.stderr
+
+
+def _activity_ids_sorted(root: Path) -> list[str]:
+    return sorted(_activity_ids(root))
+
+
+def test_round_survives_locked_review_sheet(
+    workspace: Path, model: _FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Planilha aberta no Excel não derruba a rodada; só avisa."""
+
+    def locked(_root: Path) -> None:
+        raise AdaptationReviewError("Feche a planilha no Excel e rode de novo.")
+
+    monkeypatch.setattr(adapt_commands, "refresh_review_files", locked)
+
+    result = CliRunner().invoke(app, ["adapt", str(workspace), "--sim"])
+
+    assert result.exit_code == 0, result.output
+    assert "Não consegui gravar os arquivos de revisão" in result.stderr
+    assert f"Prontas: {_DEPENDENT}." in result.output

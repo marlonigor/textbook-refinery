@@ -91,6 +91,25 @@ Sem `idiomas_vocabulario`, o mapa procura os termos de todos os idiomas do
 arquivo. Com a lista, procura só esses idiomas e o inglês, que aparece em muitos
 enunciados. Isso corta falsos positivos de palavras de outras línguas.
 
+### Adaptações com modelo (etapa 4)
+
+```powershell
+.\.venv\Scripts\adaptbook.exe chave gravar
+.\.venv\Scripts\adaptbook.exe adapt "C:\Livros\trabalho\espanhol-a2" --estimar
+.\.venv\Scripts\adaptbook.exe adapt "C:\Livros\trabalho\espanhol-a2"
+.\.venv\Scripts\adaptbook.exe revisar-adaptacoes "C:\Livros\trabalho\espanhol-a2"
+.\.venv\Scripts\adaptbook.exe adapt "C:\Livros\trabalho\espanhol-a2" --refazer
+```
+
+O `adapt` envia ao modelo só as atividades marcadas `adaptar` na revisão da
+auditoria, mostra a estimativa de custo e pede confirmação. Ele para no
+`teto_custo_usd` do `config.yaml`. No fim, grava `04_adaptacao/previa.html`, com
+cada folha adaptada e o gabarito, e `04_adaptacao/revisao_adaptacoes.xlsx`. Na
+coluna `decisao`, marque `aprovar` ou `refazer` e explique em
+`observacao_pessoa`. Salve, feche o Excel e rode `revisar-adaptacoes`. Depois,
+`adapt --refazer` envia só as marcadas, com a sua observação. Folha com
+`revisao_obrigatoria` igual a `sim` tem conteúdo que não veio do livro.
+
 ## Verificação do projeto
 
 ```powershell
@@ -101,7 +120,7 @@ O comando verifica formatação, lint, tipos estritos, limites de código, teste
 
 ## Privacidade e custos
 
-A seleção do livro e as primeiras etapas rodam localmente. Nenhum PDF é enviado para a internet nesta entrega. Chamadas a modelos, quando forem adicionadas, exigirão configuração explícita, mostrarão estimativa de custo e usarão chave de ambiente, nunca arquivo versionado.
+A seleção do livro e as primeiras etapas rodam localmente. O PDF nunca sai do computador. Só o `adapt` chama o modelo: ele envia o texto da atividade e da página, mostra a estimativa antes, respeita o teto de custo e lê a chave do Gerenciador de Credenciais do Windows (`adaptbook chave gravar`), nunca de arquivo versionado. O registro `logs/modelo.jsonl` guarda custo e tokens, sem texto do livro.
 
 ## Solução de problemas
 
