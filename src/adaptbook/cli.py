@@ -8,6 +8,7 @@ import typer
 from adaptbook.audit.generation import AuditGenerator, import_review
 from adaptbook.audit.models import AuditDocument
 from adaptbook.audit.review import REVIEW_SHEET, ReviewError
+from adaptbook.key_commands import key_app
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
 from adaptbook.page_map.reading import PageMapReadError
@@ -18,6 +19,7 @@ from adaptbook.workspace import (
 )
 
 app = typer.Typer(help="Cria textbooks autossuficientes para estudo local.", no_args_is_help=True)
+app.add_typer(key_app, name="chave")
 
 
 @app.command()

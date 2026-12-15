@@ -1,0 +1,69 @@
+"""Registro auditável de cada chamada ao modelo em ``logs/modelo.jsonl`` (ADR-0013).
+
+Vai para o registro o hash da mensagem, nunca o texto do livro.
+"""
+
+import hashlib
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+from adaptbook.adaptation.model_port import ModelUsage
+
+CALL_LOG = Path("logs") / "modelo.jsonl"
+Clock = Callable[[], datetime]
+
+
+def message_hash(message: str) -> str:
+    """SHA-256 da mensagem enviada, para conferir sem guardar o texto.
+
+    Exemplo: ``message_hash(user_message(request, None))``.
+    """
+
+    return hashlib.sha256(message.encode("utf-8")).hexdigest()
+
+
+class CallLog:
+    """Acrescenta uma linha por chamada ao registro do livro.
+
+    Exemplo: ``CallLog(workspace.root).record("p012-a01", mensagem, reply.usage, "ok")``.
+    """
+
+    def __init__(self, workspace_root: Path, clock: Clock | None = None) -> None:
+        self.path = workspace_root / CALL_LOG
+        self._clock = clock or _now
+
+    def record(
+        self, activity_id: str, message: str, usage: ModelUsage | None, outcome: str
+    ) -> None:
+        """Grava hash, modelo, tokens, custo e resultado de uma chamada.
+
+        Exemplo: ``log.record("p012-a01", mensagem, None, "recusa")``.
+        """
+
+        entry = {
+            "quando": self._clock().isoformat(timespec="seconds"),
+            "atividade": activity_id,
+            "sha256_mensagem": message_hash(message),
+            "resultado": outcome,
+            **_usage_fields(usage),
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as log:
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _usage_fields(usage: ModelUsage | None) -> dict[str, object]:
+    if usage is None:
+        return {"modelo": None, "tokens_entrada": 0, "tokens_saida": 0, "custo_usd": 0.0}
+    return {
+        "modelo": usage.model,
+        "tokens_entrada": usage.input_tokens,
+        "tokens_saida": usage.output_tokens,
+        "custo_usd": round(usage.usd, 6),
+    }
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)

@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 authors = [{ name = "Igor Marlon" }]
 dependencies = [
+  "anthropic==2.21.0",
+  "keyring==25.7.0",
   "openpyxl==3.1.5",
   "pdfplumber==0.11.10",
   "pydantic==2.14.4",
