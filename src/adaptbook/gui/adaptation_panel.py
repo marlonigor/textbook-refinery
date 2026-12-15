@@ -1,0 +1,287 @@
+"""Etapa 4 na janela: chave, estimativa, rodada com cancelamento e revisão (ADR-0015)."""
+
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import ttk
+from typing import Protocol
+
+from adaptbook.adaptation.planning import AdaptationPlan
+from adaptbook.adaptation.preview import PREVIEW_FILE
+from adaptbook.adaptation.review import apply_review, refresh_review_files
+from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_sheet_path
+from adaptbook.adaptation.runner import CancellationCheck, Outcome, RunSummary
+from adaptbook.adaptation.storage import ADAPTATION_FOLDER
+from adaptbook.adaptation.texts import plan_lines, summary_line
+from adaptbook.gui.ports import AdaptationDependencies, LongStep, WorkspaceOpener
+from adaptbook.page_map.generation import PageMapProgressReporter
+from adaptbook.providers.credentials import CredentialError
+from adaptbook.workspace import BookWorkspace
+
+_STEP = "Etapa 4 de 5"
+
+
+class AdaptationHost(Protocol):
+    """O que o painel usa da janela principal: estado, mensagens e etapas longas.
+
+    Exemplo: ``host.start_long_step(step, workspace)``.
+    """
+
+    @property
+    def book_workspace(self) -> BookWorkspace | None:
+        """Livro aberto, se houver."""
+
+    @property
+    def is_busy(self) -> bool:
+        """Diz se uma etapa longa está em andamento."""
+
+    def start_long_step(self, step: LongStep, workspace: BookWorkspace) -> None:
+        """Roda a etapa em segundo plano com barra e botão de cancelar."""
+
+    def end_long_step(self, step_message: str, status: str) -> None:
+        """Libera a janela e mostra o resultado."""
+
+    def complete_step(self, completed: int, status: str) -> None:
+        """Marca as etapas até ``completed`` como concluídas."""
+
+    def report_progress(self, percent: float, step_message: str) -> None:
+        """Atualiza a barra e a frase de progresso."""
+
+    def report_error(self, status: str, error: Exception) -> None:
+        """Mostra o erro numa caixa e a frase de status."""
+
+
+def adaptation_preview_path(workspace: BookWorkspace) -> Path:
+    """Caminho da prévia das adaptações.
+
+    Exemplo: ``adaptation_preview_path(workspace).is_file()``.
+    """
+
+    return workspace.root / ADAPTATION_FOLDER / PREVIEW_FILE
+
+
+class _RoundCreator:
+    """Roda o plano com a assinatura de ``PageMapCreator`` e guarda o resumo."""
+
+    def __init__(self, dependencies: AdaptationDependencies, plan: AdaptationPlan) -> None:
+        self._dependencies = dependencies
+        self._plan = plan
+        self.summary: RunSummary | None = None
+        self.warning = ""
+
+    def generate(
+        self,
+        workspace: BookWorkspace,
+        progress: PageMapProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> Path:
+        """Envia as atividades e regrava prévia e planilha no fim."""
+
+        def report(done: int, total: int, _activity: str, _outcome: Outcome) -> None:
+            if progress is not None:
+                progress(done, total)
+
+        self.summary = self._dependencies.work.run(self._plan, report, cancel_requested)
+        try:
+            refresh_review_files(workspace.root)
+        except (AdaptationReviewError, OSError) as error:
+            self.warning = f" Não consegui gravar os arquivos de revisão: {error}"
+        return adaptation_preview_path(workspace)
+
+
+class AdaptationPanel:
+    """Botões e fluxo da etapa 4, ligados à janela principal.
+
+    Exemplo: ``AdaptationPanel(host, dependencies, opener, frame)``.
+    """
+
+    def __init__(
+        self,
+        host: AdaptationHost,
+        dependencies: AdaptationDependencies,
+        opener: WorkspaceOpener,
+        parent: ttk.Frame,
+    ) -> None:
+        self._host = host
+        self._dependencies = dependencies
+        self._opener = opener
+        self._frame = ttk.Frame(parent, style="Surface.TFrame")
+        self._buttons = _build_buttons(self._frame, self)
+        self._frame.grid(row=8, sticky="w", pady=(24, 0))
+        self._frame.grid_remove()
+
+    def show(self) -> None:
+        """Mostra os botões da etapa 4 (depois da auditoria).
+
+        Exemplo: ``panel.show()``.
+        """
+
+        self._frame.grid()
+
+    def hide(self) -> None:
+        """Esconde os botões da etapa 4 (livro sem auditoria).
+
+        Exemplo: ``panel.hide()``.
+        """
+
+        self._frame.grid_remove()
+
+    def set_busy(self, busy: bool) -> None:
+        """Trava os botões enquanto outra etapa roda.
+
+        Exemplo: ``panel.set_busy(True)``.
+        """
+
+        for button in self._buttons:
+            button.state(["disabled"] if busy else ["!disabled"])
+
+    def save_key(self) -> bool:
+        """Pede e grava a chave; devolve ``True`` se gravou.
+
+        Exemplo: ``panel.save_key()``.
+        """
+
+        key = self._dependencies.dialogs.ask_key()
+        if not key:
+            return False
+        try:
+            self._dependencies.keys.save_key(key)
+        except CredentialError as error:
+            self._host.report_error("A chave não foi gravada.", error)
+            return False
+        self._host.end_long_step(f"{_STEP}: chave gravada.", "Chave gravada no cofre do Windows.")
+        return True
+
+    def adapt(self) -> None:
+        """Estima, pede confirmação e envia as atividades marcadas como adaptar.
+
+        Exemplo: ``panel.adapt()``.
+        """
+
+        self._start_round(redo_only=False)
+
+    def redo(self) -> None:
+        """Envia só as atividades marcadas como refazer na revisão.
+
+        Exemplo: ``panel.redo()``.
+        """
+
+        self._start_round(redo_only=True)
+
+    def _start_round(self, redo_only: bool) -> None:
+        workspace = self._host.book_workspace
+        if workspace is None or self._host.is_busy or not self._ensure_key():
+            return
+        plan = self._plan(workspace, redo_only)
+        if plan is None:
+            return
+        if not plan.activities:
+            self._host.end_long_step(f"{_STEP}: nada para enviar.", "\n".join(plan_lines(plan)))
+            return
+        question = "\n".join([*plan_lines(plan), "", "Enviar agora?"])
+        if not self._dependencies.dialogs.confirm("Adaptbook", question):
+            self._host.end_long_step(f"{_STEP}: nada foi enviado.", "Envio cancelado por você.")
+            return
+        self._launch(workspace, plan)
+
+    def _ensure_key(self) -> bool:
+        return self._dependencies.keys.has_key() or self.save_key()
+
+    def _plan(self, workspace: BookWorkspace, redo_only: bool) -> AdaptationPlan | None:
+        try:
+            return self._dependencies.work.plan(workspace, redo_only)
+        except Exception as error:
+            self._host.report_error("Não foi possível preparar as adaptações.", error)
+            return None
+
+    def _launch(self, workspace: BookWorkspace, plan: AdaptationPlan) -> None:
+        creator = _RoundCreator(self._dependencies, plan)
+        self._host.start_long_step(
+            LongStep(
+                creator,
+                f"{_STEP}: enviando {len(plan.activities)} atividades.",
+                "O modelo está adaptando. Você pode cancelar; o que ficou pronto fica salvo.",
+                self._report_progress,
+                lambda _preview: self._finish(creator),
+                lambda error: self._host.report_error("A rodada de adaptação falhou.", error),
+            ),
+            workspace,
+        )
+
+    def _report_progress(self, done: int, total: int) -> None:
+        percent = 100.0 * done / total if total else 0.0
+        self._host.report_progress(percent, f"{_STEP}: atividade {done} de {total}.")
+
+    def _finish(self, creator: _RoundCreator) -> None:
+        assert creator.summary is not None
+        summary = creator.summary
+        status = summary_line(summary) + creator.warning
+        if summary.stop_reason:
+            message = f"{status} Rodada interrompida: {summary.stop_reason}. Envie de novo."
+            self._host.end_long_step(f"{_STEP}: rodada interrompida.", message)
+            return
+        self._host.complete_step(4, f"{status} Abra a prévia e marque aprovar ou refazer.")
+
+    def open_preview(self) -> None:
+        """Abre a prévia HTML no navegador padrão.
+
+        Exemplo: ``panel.open_preview()``.
+        """
+
+        self._open(adaptation_preview_path)
+
+    def open_sheet(self) -> None:
+        """Abre a planilha de revisão das adaptações.
+
+        Exemplo: ``panel.open_sheet()``.
+        """
+
+        self._open(lambda workspace: review_sheet_path(workspace.root))
+
+    def _open(self, path_of: Callable[[BookWorkspace], Path]) -> None:
+        workspace = self._host.book_workspace
+        if workspace is None:
+            return
+        try:
+            self._opener.open_file(path_of(workspace))
+        except OSError as error:
+            self._host.report_error("Arquivo indisponível.", error)
+
+    def import_review(self) -> None:
+        """Lê aprovar e refazer da planilha e regrava a prévia.
+
+        Exemplo: ``panel.import_review()``.
+        """
+
+        workspace = self._host.book_workspace
+        if workspace is None or self._host.is_busy:
+            return
+        try:
+            counts = apply_review(workspace.root)
+        except Exception as error:
+            self._host.report_error("Não foi possível importar a revisão.", error)
+            return
+        status = (
+            f"Revisão importada. Atualizadas: {counts.changed}. Aprovadas: {counts.approved}. "
+            f"Para refazer: {counts.redo}."
+        )
+        self._host.end_long_step(f"{_STEP}: revisão importada.", status)
+
+
+def _build_buttons(frame: ttk.Frame, panel: AdaptationPanel) -> tuple[ttk.Button, ...]:
+    ttk.Label(frame, text="Adaptações", style="Body.TLabel").grid(row=0, sticky="w")
+    specs: tuple[tuple[str, Callable[[], object], str, int], ...] = (
+        ("Adaptar atividades", panel.adapt, "Primary", 1),
+        ("Refazer marcadas", panel.redo, "Secondary", 1),
+        ("Gravar chave", panel.save_key, "Secondary", 1),
+        ("Abrir prévia", panel.open_preview, "Secondary", 2),
+        ("Abrir planilha de adaptações", panel.open_sheet, "Secondary", 2),
+        ("Importar revisão", panel.import_review, "Secondary", 2),
+    )
+    buttons: list[ttk.Button] = []
+    columns = {1: 0, 2: 0}
+    for text, command, kind, row in specs:
+        button = ttk.Button(frame, text=text, style=f"{kind}.TButton", command=command)
+        button.grid(row=row, column=columns[row], sticky="w", padx=(0, 12), pady=(12, 0))
+        columns[row] += 1
+        buttons.append(button)
+    return tuple(buttons)

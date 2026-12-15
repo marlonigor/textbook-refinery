@@ -128,6 +128,6 @@ def gui() -> None:
     """
 
     # Importação tardia: init e map funcionam em máquinas sem Tkinter.
-    from adaptbook.gui.application import run_desktop_application
+    from adaptbook.gui.main import run_desktop_application
 
     run_desktop_application()

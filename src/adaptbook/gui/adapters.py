@@ -7,10 +7,11 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, simpledialog
 
 from adaptbook.gui.ports import BackgroundWork
 from adaptbook.page_map.generation import PageMapProgressReporter
+from adaptbook.providers.credentials import CredentialError, read_api_key, save_api_key
 
 
 class TkPdfPathSelector:
@@ -57,6 +58,52 @@ class TkUserNotifier:
         """Abre uma caixa de erro vinculada à janela principal."""
 
         messagebox.showerror(title, message, parent=self._root)
+
+
+class KeyringKeyStore:
+    """Lê e grava a chave no Gerenciador de Credenciais do Windows.
+
+    Exemplo: ``KeyringKeyStore().has_key()``.
+    """
+
+    def has_key(self) -> bool:
+        """Diz se o cofre (ou a variável de ambiente) tem chave."""
+
+        try:
+            read_api_key()
+        except CredentialError:
+            return False
+        return True
+
+    def save_key(self, key: str) -> None:
+        """Grava a chave no cofre."""
+
+        save_api_key(key)
+
+
+class TkAdaptationDialogs:
+    """Pede a chave com texto oculto e confirma o envio em caixas nativas.
+
+    Exemplo: ``TkAdaptationDialogs(root).confirm("Adaptbook", "Enviar?")``.
+    """
+
+    def __init__(self, root: tk.Tk) -> None:
+        self._root = root
+
+    def ask_key(self) -> str | None:
+        """Pede a chave da Anthropic; os caracteres aparecem como asteriscos."""
+
+        return simpledialog.askstring(
+            "Chave da Anthropic",
+            "Cole a chave da API. Ela fica no Gerenciador de Credenciais do Windows.",
+            show="*",
+            parent=self._root,
+        )
+
+    def confirm(self, title: str, message: str) -> bool:
+        """Pergunta sim ou não, com não como padrão."""
+
+        return messagebox.askyesno(title, message, default="no", parent=self._root)
 
 
 class ExplorerWorkspaceOpener:
