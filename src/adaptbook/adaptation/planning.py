@@ -16,7 +16,7 @@ from adaptbook.adaptation.request import (
     transcript_labels,
 )
 from adaptbook.adaptation.selection import select_activities
-from adaptbook.adaptation.storage import ADAPTATION_FOLDER, RECORDS_FOLDER, read_record
+from adaptbook.adaptation.storage import read_all_records, read_record
 from adaptbook.adaptation.validation import figure_warning
 from adaptbook.audit.generation import AUDIT_FILE, AUDIT_FOLDER
 from adaptbook.audit.models import AuditDocument, AuditedActivity
@@ -93,10 +93,7 @@ def book_spending(workspace_root: Path) -> float:
     Exemplo: ``book_spending(workspace.root)``.
     """
 
-    folder = workspace_root / ADAPTATION_FOLDER / RECORDS_FOLDER
-    paths = sorted(folder.glob("p*-a*.json")) if folder.is_dir() else []
-    records = (read_record(workspace_root, path.stem) for path in paths)
-    return sum(record.cost_usd for record in records if record is not None)
+    return sum(record.cost_usd for record in read_all_records(workspace_root))
 
 
 def _read_audit(workspace_root: Path) -> AuditDocument:

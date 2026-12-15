@@ -66,3 +66,15 @@ def write_record(workspace_root: Path, record: AdaptationRecord) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomically(path, record.model_dump_json(indent=2) + "\n")
     return path
+
+
+def read_all_records(workspace_root: Path) -> tuple[AdaptationRecord, ...]:
+    """Estado de todas as atividades já começadas, em ordem de página e atividade.
+
+    Exemplo: ``read_all_records(workspace.root)``.
+    """
+
+    folder = workspace_root / ADAPTATION_FOLDER / RECORDS_FOLDER
+    paths = sorted(folder.glob("p*-a*.json")) if folder.is_dir() else []
+    records = (read_record(workspace_root, path.stem) for path in paths)
+    return tuple(record for record in records if record is not None)
