@@ -5,6 +5,7 @@ Vai para o registro o hash da mensagem, nunca o texto do livro.
 
 import hashlib
 import json
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,10 @@ from adaptbook.adaptation.model_port import ModelUsage
 
 CALL_LOG = Path("logs") / "modelo.jsonl"
 Clock = Callable[[], datetime]
+# No Windows, o modo "a" não é atômico entre threads: o Python busca o fim do
+# arquivo e depois escreve, e duas chamadas juntas gravam no mesmo ponto. Uma
+# trava para o processo todo serializa as gravações de qualquer instância.
+_WRITE_LOCK = threading.Lock()
 
 
 def message_hash(message: str) -> str:
@@ -49,9 +54,11 @@ class CallLog:
             "resultado": outcome,
             **_usage_fields(usage),
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as log:
-            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        line = json.dumps(entry, ensure_ascii=False) + "\n"
+        with _WRITE_LOCK:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as log:
+                log.write(line)
 
 
 def _usage_fields(usage: ModelUsage | None) -> dict[str, object]:
