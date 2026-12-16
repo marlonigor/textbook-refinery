@@ -5,14 +5,11 @@ from typing import Annotated
 
 import typer
 
-from adaptbook.adapt_commands import PLAN_ERRORS, fail, write_review_files
+from adaptbook.adapt_commands import PLAN_ERRORS, create_model, fail, write_review_files
 from adaptbook.adaptation.planning import plan_adaptation
-from adaptbook.adaptation.runner import AdaptationRunner, Outcome
-from adaptbook.adaptation.subscription import (
-    FileAdaptationModel,
-    answered_plan,
-    export_requests,
-)
+from adaptbook.adaptation.runner import Outcome
+from adaptbook.adaptation.service import AdaptationService
+from adaptbook.adaptation.subscription import answered_plan, export_requests
 from adaptbook.adaptation.texts import summary_line
 from adaptbook.workspace import BookWorkspaceLoader
 
@@ -51,9 +48,7 @@ def import_command(workspace_root: _Folder, redo_only: _RedoOnly = False) -> Non
         fail(error)
     if not plan.activities:
         return typer.echo("Nenhuma resposta nova em 04_adaptacao/respostas.")
-    model = FileAdaptationModel(plan.workspace_root)
-    vocabulary = plan.configuration.book.vocabulary()
-    summary = AdaptationRunner(model, plan.workspace_root, vocabulary).run(plan)
+    summary = AdaptationService(create_model).import_answers(plan)
     write_review_files(plan.workspace_root)
     typer.echo(summary_line(summary))
     if summary.count(Outcome.FAILED):

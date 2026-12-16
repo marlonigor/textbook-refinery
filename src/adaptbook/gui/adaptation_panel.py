@@ -11,6 +11,7 @@ from adaptbook.adaptation.review import apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_sheet_path
 from adaptbook.adaptation.runner import CancellationCheck, Outcome, RunSummary
 from adaptbook.adaptation.storage import ADAPTATION_FOLDER
+from adaptbook.adaptation.subscription import answered_plan, export_requests
 from adaptbook.adaptation.texts import plan_lines, summary_line
 from adaptbook.gui.ports import AdaptationDependencies, LongStep, WorkspaceOpener
 from adaptbook.page_map.generation import PageMapProgressReporter
@@ -18,6 +19,12 @@ from adaptbook.providers.credentials import CredentialError
 from adaptbook.workspace import BookWorkspace
 
 _STEP = "Etapa 4 de 5"
+_SEND_STATUS = "O modelo está adaptando. Você pode cancelar; o que ficou pronto fica salvo."
+_IMPORT_STATUS = "Conferindo as folhas da sessão do Claude com o validador."
+_EXPORTED = (
+    "{count} pedidos em {folder}. Abra uma sessão do Claude nessa pasta e peça para "
+    "seguir o LEIA-ME.md. Depois clique em Importar respostas."
+)
 
 
 class AdaptationHost(Protocol):
@@ -62,9 +69,12 @@ def adaptation_preview_path(workspace: BookWorkspace) -> Path:
 class _RoundCreator:
     """Roda o plano com a assinatura de ``PageMapCreator`` e guarda o resumo."""
 
-    def __init__(self, dependencies: AdaptationDependencies, plan: AdaptationPlan) -> None:
+    def __init__(
+        self, dependencies: AdaptationDependencies, plan: AdaptationPlan, from_files: bool
+    ) -> None:
         self._dependencies = dependencies
         self._plan = plan
+        self._from_files = from_files
         self.summary: RunSummary | None = None
         self.warning = ""
 
@@ -80,7 +90,9 @@ class _RoundCreator:
             if progress is not None:
                 progress(done, total)
 
-        self.summary = self._dependencies.work.run(self._plan, report, cancel_requested)
+        work = self._dependencies.work
+        send = work.import_answers if self._from_files else work.run
+        self.summary = send(self._plan, report, cancel_requested)
         try:
             refresh_review_files(workspace.root)
         except (AdaptationReviewError, OSError) as error:
@@ -181,7 +193,7 @@ class AdaptationPanel:
         if not self._dependencies.dialogs.confirm("Adaptbook", question):
             self._host.end_long_step(f"{_STEP}: nada foi enviado.", "Envio cancelado por você.")
             return
-        self._launch(workspace, plan)
+        self._launch(workspace, plan, from_files=False)
 
     def _ensure_key(self) -> bool:
         return self._dependencies.keys.has_key() or self.save_key()
@@ -193,13 +205,14 @@ class AdaptationPanel:
             self._host.report_error("Não foi possível preparar as adaptações.", error)
             return None
 
-    def _launch(self, workspace: BookWorkspace, plan: AdaptationPlan) -> None:
-        creator = _RoundCreator(self._dependencies, plan)
+    def _launch(self, workspace: BookWorkspace, plan: AdaptationPlan, from_files: bool) -> None:
+        creator = _RoundCreator(self._dependencies, plan, from_files)
+        verb = "conferindo" if from_files else "enviando"
         self._host.start_long_step(
             LongStep(
                 creator,
-                f"{_STEP}: enviando {len(plan.activities)} atividades.",
-                "O modelo está adaptando. Você pode cancelar; o que ficou pronto fica salvo.",
+                f"{_STEP}: {verb} {len(plan.activities)} atividades.",
+                _IMPORT_STATUS if from_files else _SEND_STATUS,
                 self._report_progress,
                 lambda _preview: self._finish(creator),
                 lambda error: self._host.report_error("A rodada de adaptação falhou.", error),
@@ -220,6 +233,46 @@ class AdaptationPanel:
             self._host.end_long_step(f"{_STEP}: rodada interrompida.", message)
             return
         self._host.complete_step(4, f"{status} Abra a prévia e marque aprovar ou refazer.")
+
+    def export_requests(self) -> None:
+        """Modo assinatura: grava os pedidos e abre a pasta, sem chave de API.
+
+        Exemplo: ``panel.export_requests()``.
+        """
+
+        workspace = self._host.book_workspace
+        if workspace is None or self._host.is_busy:
+            return
+        plan = self._plan(workspace, redo_only=False)
+        if plan is None:
+            return
+        try:
+            folder = export_requests(plan)
+            self._opener.open_workspace(folder)
+        except OSError as error:
+            self._host.report_error("Não foi possível exportar os pedidos.", error)
+            return
+        status = _EXPORTED.format(count=len(plan.activities), folder=folder)
+        self._host.end_long_step(f"{_STEP}: pedidos exportados.", status)
+
+    def import_answers(self) -> None:
+        """Modo assinatura: confere as folhas em ``respostas`` com o validador.
+
+        Exemplo: ``panel.import_answers()``.
+        """
+
+        workspace = self._host.book_workspace
+        if workspace is None or self._host.is_busy:
+            return
+        plan = self._plan(workspace, redo_only=False)
+        if plan is None:
+            return
+        answered = answered_plan(plan)
+        if not answered.activities:
+            status = "Nenhuma resposta nova em 04_adaptacao/respostas."
+            self._host.end_long_step(f"{_STEP}: nada para importar.", status)
+            return
+        self._launch(workspace, answered, from_files=True)
 
     def open_preview(self) -> None:
         """Abre a prévia HTML no navegador padrão.
@@ -276,9 +329,11 @@ def _build_buttons(frame: ttk.Frame, panel: AdaptationPanel) -> tuple[ttk.Button
         ("Abrir prévia", panel.open_preview, "Secondary", 2),
         ("Abrir planilha de adaptações", panel.open_sheet, "Secondary", 2),
         ("Importar revisão", panel.import_review, "Secondary", 2),
+        ("Exportar pedidos (sem chave)", panel.export_requests, "Secondary", 3),
+        ("Importar respostas", panel.import_answers, "Secondary", 3),
     )
     buttons: list[ttk.Button] = []
-    columns = {1: 0, 2: 0}
+    columns = {1: 0, 2: 0, 3: 0}
     for text, command, kind, row in specs:
         button = ttk.Button(frame, text=text, style=f"{kind}.TButton", command=command)
         button.grid(row=row, column=columns[row], sticky="w", padx=(0, 12), pady=(12, 0))
