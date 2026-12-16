@@ -22,7 +22,7 @@ from adaptbook.page_map.reading import PageMapReadError
 from adaptbook.providers.credentials import CredentialError
 from adaptbook.workspace import BookWorkspaceLoader
 
-_PLAN_ERRORS = (
+PLAN_ERRORS = (
     AdaptationStorageError,
     OSError,
     PageMapReadError,
@@ -72,8 +72,8 @@ def review_adaptations(workspace_root: _Folder) -> None:
     try:
         BookWorkspaceLoader().load(workspace_root)
         counts = apply_review(workspace_root)
-    except (*_PLAN_ERRORS, AdaptationReviewError) as error:
-        _fail(error)
+    except (*PLAN_ERRORS, AdaptationReviewError) as error:
+        fail(error)
     typer.echo(
         f"Atividades atualizadas: {counts.changed}. Aprovadas: {counts.approved}. "
         f"Para refazer: {counts.redo}."
@@ -91,13 +91,18 @@ def adaptation_report(workspace_root: _Folder) -> None:
     try:
         BookWorkspaceLoader().load(workspace_root)
         lines = report_lines(workspace_root)
-    except _PLAN_ERRORS as error:
-        _fail(error)
+    except PLAN_ERRORS as error:
+        fail(error)
     for line in lines:
         typer.echo(line)
 
 
-def _write_review_files(workspace_root: Path) -> None:
+def write_review_files(workspace_root: Path) -> None:
+    """Regrava prévia e planilha; Excel aberto só gera aviso.
+
+    Exemplo: ``write_review_files(workspace.root)``.
+    """
+
     try:
         files = refresh_review_files(workspace_root)
     except (AdaptationReviewError, AdaptationStorageError, OSError) as error:
@@ -111,16 +116,16 @@ def _plan(workspace_root: Path, redo_only: bool) -> AdaptationPlan:
     try:
         workspace = BookWorkspaceLoader().load(workspace_root)
         return plan_adaptation(workspace, redo_only)
-    except _PLAN_ERRORS as error:
-        _fail(error)
+    except PLAN_ERRORS as error:
+        fail(error)
 
 
 def _run(plan: AdaptationPlan) -> RunSummary:
     try:
         summary = AdaptationService(create_model).run(plan, progress=_report_progress)
     except CredentialError as error:
-        _fail(error)
-    _write_review_files(plan.workspace_root)
+        fail(error)
+    write_review_files(plan.workspace_root)
     return summary
 
 
@@ -162,6 +167,11 @@ def _show_summary(summary: RunSummary) -> None:
         raise typer.Exit(code=3)
 
 
-def _fail(error: Exception) -> NoReturn:
+def fail(error: Exception) -> NoReturn:
+    """Mostra o erro e sai com código 2.
+
+    Exemplo: ``fail(error)``.
+    """
+
     typer.echo(str(error), err=True)
     raise typer.Exit(code=2) from error
