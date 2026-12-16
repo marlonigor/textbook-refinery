@@ -13,6 +13,7 @@ from adaptbook.key_commands import key_app
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
 from adaptbook.page_map.reading import PageMapReadError
+from adaptbook.subscription_commands import export_command, import_command
 from adaptbook.workspace import (
     BookWorkspaceInitializer,
     BookWorkspaceLoader,
@@ -24,6 +25,8 @@ app.add_typer(key_app, name="chave")
 app.command()(adapt)
 app.command("revisar-adaptacoes")(review_adaptations)
 app.command("relatorio-adaptacoes")(adaptation_report)
+app.command("exportar-pedidos")(export_command)
+app.command("importar-respostas")(import_command)
 
 
 @app.command()

@@ -118,7 +118,7 @@ class AdaptationRunner:
         """
 
         attempts = _Attempts()
-        feedback = _reviewer_feedback(item.previous)
+        feedback = reviewer_feedback(item.previous)
         try:
             while attempts.count < MAX_ATTEMPTS and attempts.sheet is None and not attempts.refused:
                 self._attempt(item, feedback, attempts)
@@ -205,7 +205,12 @@ def _error_kind(error: ModelCallError) -> str:
     return "recusa" if isinstance(error, ModelRefusalError) else "fora_do_contrato"
 
 
-def _reviewer_feedback(previous: AdaptationRecord | None) -> str | None:
+def reviewer_feedback(previous: AdaptationRecord | None) -> str | None:
+    """Observação de quem revisou, para a nova tentativa de uma atividade "refazer".
+
+    Exemplo: ``reviewer_feedback(item.previous)``.
+    """
+
     if previous is None or previous.status is not AdaptationStatus.REDO:
         return None
     note = previous.reviewer_note or "refazer sem observação"

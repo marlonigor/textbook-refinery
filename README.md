@@ -120,6 +120,23 @@ coluna `decisao`, marque `aprovar` ou `refazer` e explique em
 `relatorio-adaptacoes` mostra chamadas, tokens, custo por folha e a situação de
 cada atividade, sem texto do livro.
 
+### Modo assinatura, sem chave de API
+
+Quem não quer pagar a API pode usar uma sessão do Claude da própria assinatura:
+
+```powershell
+.\.venv\Scripts\adaptbook.exe exportar-pedidos "C:\Livros\trabalho\espanhol-a2"
+.\.venv\Scripts\adaptbook.exe importar-respostas "C:\Livros\trabalho\espanhol-a2"
+```
+
+O `exportar-pedidos` grava em `04_adaptacao/pedidos/` um `LEIA-ME.md`, com as
+regras e o esquema da folha, e um pedido por atividade. Abra uma sessão do
+Claude com acesso à pasta do livro e peça para seguir o `LEIA-ME.md`. Cada folha
+vai para `04_adaptacao/respostas/<id>.json`. O `importar-respostas` passa as
+folhas pelo mesmo validador da API e grava prévia e planilha. Folha reprovada
+mostra o motivo na planilha: corrija o JSON e importe de novo. O
+`--refazer` funciona nos dois comandos, com a sua observação no pedido.
+
 ## Verificação do projeto
 
 ```powershell
