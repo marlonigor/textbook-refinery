@@ -130,6 +130,14 @@ class AdaptationWork(Protocol):
     ) -> RunSummary:
         """Envia as atividades ao modelo e grava o estado de cada uma."""
 
+    def import_answers(
+        self,
+        plan: AdaptationPlan,
+        progress: ProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> RunSummary:
+        """Valida as folhas escritas por uma sessão do Claude, sem chamar a API."""
+
 
 @dataclass(frozen=True, slots=True)
 class AdaptationDependencies:

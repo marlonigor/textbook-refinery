@@ -10,6 +10,7 @@ from adaptbook.adaptation.runner import (
     ProgressReporter,
     RunSummary,
 )
+from adaptbook.adaptation.subscription import FileAdaptationModel, answered_plan
 from adaptbook.configuration import ModelSettings
 from adaptbook.workspace import BookWorkspace
 
@@ -48,3 +49,20 @@ class AdaptationService:
         vocabulary = plan.configuration.book.vocabulary()
         runner = AdaptationRunner(model, plan.workspace_root, vocabulary)
         return runner.run(plan, progress, cancel_requested)
+
+    def import_answers(
+        self,
+        plan: AdaptationPlan,
+        progress: ProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> RunSummary:
+        """Valida as folhas que uma sessão do Claude gravou em ``respostas``, sem API.
+
+        Exemplo: ``service.import_answers(service.plan(workspace))``.
+        """
+
+        answered = answered_plan(plan)
+        model = FileAdaptationModel(plan.workspace_root)
+        vocabulary = plan.configuration.book.vocabulary()
+        runner = AdaptationRunner(model, plan.workspace_root, vocabulary)
+        return runner.run(answered, progress, cancel_requested)

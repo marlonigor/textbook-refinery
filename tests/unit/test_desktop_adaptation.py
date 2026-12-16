@@ -21,12 +21,14 @@ from adaptbook.adaptation.model_port import ModelReply, ModelUsage
 from adaptbook.adaptation.models import AdaptedSheet, TextSource
 from adaptbook.adaptation.request import AdaptationRequest
 from adaptbook.adaptation.service import AdaptationService
+from adaptbook.adaptation.subscription import response_path
 from adaptbook.gui import adapters
 from adaptbook.gui.adaptation_panel import AdaptationPanel
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import AdaptationDependencies, BackgroundWork
 from adaptbook.page_map.generation import PageMapGenerator, PageMapProgressReporter
 from adaptbook.providers.credentials import CredentialError
+from adaptbook.workspace import BookWorkspaceLoader
 
 _DEPENDENT = 9
 _USAGE = ModelUsage("claude-opus-5-5", 2000, 1000, 0.03)
@@ -303,3 +305,38 @@ def test_keyring_store_reports_and_saves_key(monkeypatch: pytest.MonkeyPatch) ->
 
     assert store.has_key()
     assert saved == ["sk-teste"]
+
+
+def test_subscription_mode_without_key(root: tk.Tk, tmp_path: Path) -> None:
+    """Exporta pedidos, importa as folhas da sessão do Claude e nunca pede chave."""
+
+    setup = _Setup(root, tmp_path, keys=_FakeKeys(has_key=False), dialogs=_FakeDialogs(key=None))
+
+    setup.panel.import_answers()
+    nothing = setup.app.status_message
+    setup.panel.export_requests()
+    exported = setup.app.status_message
+    requests = sorted((setup.workspace / "04_adaptacao" / "pedidos").glob("p*-a*.md"))
+    for path in requests:
+        _write_answer(setup, path.stem)
+    setup.panel.import_answers()
+
+    assert "Nenhuma resposta nova" in nothing
+    assert f"{_DEPENDENT} pedidos em" in exported
+    assert setup.opener.opened_paths[-1].name == "pedidos"
+    assert len(requests) == _DEPENDENT
+    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert f"Prontas: {_DEPENDENT}. Falharam: 0. Custo desta rodada: US$ 0.00." in (
+        setup.app.status_message
+    )
+    assert setup.model.calls == []
+    assert setup.keys.saved == []
+
+
+def _write_answer(setup: _Setup, activity_id: str) -> None:
+    workspace = BookWorkspaceLoader().load(setup.workspace)
+    plan = setup.dependencies.work.plan(workspace)
+    request = next(i.request for i in plan.activities if i.request.activity_id == activity_id)
+    reply = _FakeModel().adapt(request, None)
+    path = response_path(setup.workspace, activity_id)
+    path.write_text(reply.sheet.model_dump_json(by_alias=True), encoding="utf-8")

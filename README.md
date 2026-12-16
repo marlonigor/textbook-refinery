@@ -136,6 +136,9 @@ vai para `04_adaptacao/respostas/<id>.json`. O `importar-respostas` passa as
 folhas pelo mesmo validador da API e grava prévia e planilha. Folha reprovada
 mostra o motivo na planilha: corrija o JSON e importe de novo. O
 `--refazer` funciona nos dois comandos, com a sua observação no pedido.
+Na janela, o bloco **Adaptações** tem os botões **Exportar pedidos (sem chave)**,
+que grava os pedidos e abre a pasta, e **Importar respostas**, que confere as
+folhas e atualiza prévia e planilha. Nenhum dos dois pede chave.
 
 ## Verificação do projeto
 
