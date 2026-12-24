@@ -10,7 +10,7 @@ from adaptbook.adaptation.planning import plan_adaptation
 from adaptbook.adaptation.runner import Outcome
 from adaptbook.adaptation.service import AdaptationService
 from adaptbook.adaptation.subscription import answered_plan, export_requests
-from adaptbook.adaptation.texts import summary_line
+from adaptbook.adaptation.texts import NOTHING_TO_REDO, empty_plan_reason, summary_line
 from adaptbook.workspace import BookWorkspaceLoader
 
 _Folder = Annotated[Path, typer.Argument(help="Pasta de trabalho do livro.")]
@@ -31,6 +31,8 @@ def export_command(workspace_root: _Folder, redo_only: _RedoOnly = False) -> Non
     except PLAN_ERRORS as error:
         fail(error)
     typer.echo(f"Pedidos gravados: {len(plan.activities)} em {folder}")
+    if not plan.activities:
+        return typer.echo(NOTHING_TO_REDO if redo_only else empty_plan_reason(plan))
     typer.echo("Abra uma sessão do Claude nessa pasta e peça para seguir o LEIA-ME.md.")
     typer.echo("Depois rode: adaptbook importar-respostas PASTA")
 

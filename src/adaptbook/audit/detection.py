@@ -96,9 +96,24 @@ def _merge(signals: list[_Signal], kind: DependencyKind) -> Dependency:
 
 def _text_signals(words: tuple[PositionedWord, ...], vocabulary: Vocabulary) -> Iterator[_Signal]:
     tokens = [_normalized(word.text) for word in words]
+    yield from _phrase_signals(words, tokens, vocabulary)
     for index, (word, token) in enumerate(zip(words, tokens, strict=True)):
         following = tokens[index + 1] if index + 1 < len(tokens) else ""
         yield from _word_signals(word, token, following, words[index + 1 : index + 2], vocabulary)
+
+
+def _phrase_signals(
+    words: tuple[PositionedWord, ...], tokens: list[str], vocabulary: Vocabulary
+) -> Iterator[_Signal]:
+    # Termo de várias palavras, como "online platform", pode quebrar de linha.
+    bare = [token.strip(_EDGE_PUNCTUATION) for token in tokens]
+    for category, kind, signal_kind in _INSTRUCTIONS:
+        phrases = [term.split() for term in sorted(vocabulary.terms(category)) if " " in term]
+        for phrase in phrases:
+            for start in range(len(bare) - len(phrase) + 1):
+                if bare[start : start + len(phrase)] == phrase:
+                    found = words[start : start + len(phrase)]
+                    yield _signal(kind, Confidence.MEDIUM, signal_kind, found)
 
 
 def _word_signals(

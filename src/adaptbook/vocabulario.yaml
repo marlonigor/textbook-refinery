@@ -8,24 +8,31 @@
 #   atividade         título de atividade, seguido de número ("Exercise 2")
 #   atividade_sem_numero  título de atividade sem número, no começo da linha
 #                     ("¡A practicar!"); cada livro costuma ter o seu
+#   instrucao         comando que abre a atividade em negrito ou letra maior, em
+#                     livros sem título de atividade ("Completa las frases")
 #   secao_exercicios  título sozinho na linha que abre tarefas "1. Título"
 #   transcricao       título de página de transcrições, no topo da página
 #   gabarito          título de página de respostas, no topo da página
 #   audio, video, app palavras do enunciado que pedem o recurso
-#   online            conteúdo que ficou só na versão online ("H5P")
+#   online            conteúdo fora do livro: H5P, slides, site, plataforma online
 #   faixa             palavra antes do número da faixa ("Track 12")
 #   qr                menção a QR code
 
 en:
   unidade: [unit, module, chapter]
   atividade: [activity, exercise, task]
+  instrucao: [
+    read, listen, look at, watch, observe, write, complete, fill in, match, answer, choose,
+    circle, underline, tick, put, work in, work with, ask, talk about, talk to, discuss,
+    describe, compare, correct, translate, practice, practise, repeat, visit
+  ]
   secao_exercicios: [exercises]
   transcricao: [transcript, transcripts, transcription, transcriptions, audioscript, audioscripts, tapescript, tapescripts]
   gabarito: [answer key, answer keys, key to exercises, solutions]
   audio: [listen, hear, audio, audioscript, podcast]
   video: [video, videos, watch, dvd, clip]
   app: [app, apps, application, download]
-  online: [h5p]
+  online: [h5p, ppt, pptx, powerpoint, website, online platform, online quiz, online activity, online exercise, online exercises]
   faixa: [track, tracks, cd]
   qr: [qr, qr-code, qrcode]
 
@@ -33,54 +40,97 @@ es:
   unidade: [unidad, lección, módulo, capítulo]
   atividade: [actividad, ejercicio, tarea]
   atividade_sem_numero: [a practicar, más práctica]
+  instrucao: [
+    observa, observe, observen, observad, mira, mire, miren, mirad, escucha, escuche,
+    escuchen, escuchad, lee, lea, lean, leed, completa, complete, completen, completad,
+    contesta, conteste, contesten, contestad, responde, responda, respondan, responded,
+    escribe, escriba, escriban, escribid, elige, elija, elijan, elegid, escoge, escoja,
+    relaciona, relacione, una con, subraya, subraye, marca, marque, ordena, ordene,
+    traduce, traduzca, corrige, corrija, describe, describa, pregunta a, pregunte a, habla
+    con, hable con, practica, practique, repite, repita, repitan, visita, visite
+  ]
   secao_exercicios: [ejercicios]
   transcricao: [transcripción, transcripciones]
   gabarito: [solucionario, clave de respuestas]
   audio: [escucha, escuchad, escuche, escuchen, escuchar, oye]
   video: [vídeo, vídeos]
   app: [aplicación, descarga]
+  online: [sitio web, página web, plataforma online, plataforma en línea, plataforma digital, cuestionario online, cuestionario en línea]
   faixa: [pista]
 
 fr:
   unidade: [unité, leçon, module, chapitre]
   atividade: [activité, exercice, tâche]
+  instrucao: [
+    observe, observez, regarde, regardez, écoute, écoutez, lis, lisez, complète, complétez,
+    réponds, répondez, écris, écrivez, choisis, choisissez, associe, associez, relie,
+    reliez, souligne, soulignez, coche, cochez, entoure, entourez, traduis, traduisez,
+    corrige, corrigez, décris, décrivez, répète, répétez, visite, visitez
+  ]
   secao_exercicios: [exercices]
   transcricao: [transcription, transcriptions]
   gabarito: [corrigés, solutions]
   audio: [écoutez, écoute, écouter]
   video: [vidéo, vidéos]
   app: [application]
+  online: [site web, site internet, plateforme en ligne, plateforme numérique, questionnaire en ligne, quiz en ligne]
   faixa: [piste]
 
 it:
   unidade: [unità, lezione, modulo, capitolo]
   atividade: [attività, esercizio, compito]
+  instrucao: [
+    osserva, osservate, osservi, guarda, guardate, guardi, ascolta, ascoltate, ascolti,
+    leggi, leggete, legga, completa, completate, completi, rispondi, rispondete, risponda,
+    scrivi, scrivete, scriva, scegli, scegliete, scelga, abbina, abbinate, collega,
+    collegate, sottolinea, sottolineate, traduci, traducete, correggi, correggete, descrivi,
+    descrivete, ripeti, ripetete, visita, visitate
+  ]
   secao_exercicios: [esercizi]
   transcricao: [trascrizione, trascrizioni]
   gabarito: [soluzioni]
   audio: [ascolta, ascoltate, ascolti, ascoltare]
   video: [video]
   app: [applicazione, scarica]
+  online: [sito web, sito internet, piattaforma online, piattaforma digitale, questionario online, quiz online]
   faixa: [traccia, tracce]
 
 de:
   unidade: [Lektion, Einheit, Kapitel]
   atividade: [Aufgabe, Übung]
+  instrucao: [
+    sieh, seht, sehen Sie, schau, schaut, schauen Sie, hör, hört, hören Sie, lies, lest,
+    lesen Sie, ergänze, ergänzt, ergänzen Sie, antworte, antwortet, antworten Sie,
+    beantworte, beantwortet, beantworten Sie, schreib, schreibe, schreibt, schreiben Sie,
+    wähle, wählt, wählen Sie, ordne, ordnet, ordnen Sie, verbinde, verbindet, verbinden Sie,
+    unterstreiche, unterstreicht, unterstreichen Sie, kreuze, kreuzt, kreuzen Sie,
+    übersetze, übersetzt, übersetzen Sie, beschreibe, beschreibt, beschreiben Sie, besuche,
+    besucht, besuchen Sie
+  ]
   secao_exercicios: [Übungen]
   transcricao: [Transkript, Transkription]
   gabarito: [Lösungen, Lösungsschlüssel]
   audio: [hör, hört, hören, Hörtext]
   video: [Video]
   app: [App, herunterladen]
+  online: [Webseite, Website, Online-Plattform, Lernplattform, Online-Quiz, Online-Übung, Online-Übungen]
   faixa: [Spur]
 
 pt:
   unidade: [unidade, lição, módulo, capítulo]
   atividade: [atividade, exercício, tarefa]
+  instrucao: [
+    observe, observem, veja, vejam, assista, assistam, ouça, ouçam, escute, escutem, leia,
+    leiam, complete, completem, responda, respondam, escreva, escrevam, escolha, escolham,
+    relacione, relacionem, ligue, liguem, sublinhe, sublinhem, marque, marquem, ordene,
+    ordenem, traduza, traduzam, corrija, corrijam, descreva, descrevam, repita, repitam,
+    visite, visitem
+  ]
   secao_exercicios: [exercícios]
   transcricao: [transcrição, transcrições]
   gabarito: [gabarito, chave de respostas]
   audio: [ouça, ouçam, ouvir, escute, escutem, escuta, escutar]
   video: [vídeo, vídeos]
   app: [aplicativo, baixe]
+  online: [site da internet, plataforma online, plataforma digital, questionário online, quiz online]
   faixa: [faixa]

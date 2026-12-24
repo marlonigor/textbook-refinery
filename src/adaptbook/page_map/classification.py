@@ -53,11 +53,16 @@ def _patterns(vocabulary: Vocabulary) -> _Patterns:
         ),
         heading(TermCategory.TRANSCRIPT),
         heading(TermCategory.ANSWER_KEY),
-        _line_start(vocabulary.pattern(TermCategory.UNNUMBERED_ACTIVITY)),
+        line_start(vocabulary.pattern(TermCategory.UNNUMBERED_ACTIVITY)),
     )
 
 
-def _line_start(alternatives: str) -> re.Pattern[str] | None:
+def line_start(alternatives: str) -> re.Pattern[str] | None:
+    """Monta a busca de um termo no começo da linha; ``None`` sem termos.
+
+    Exemplo: ``line_start("a\\s+practicar").match("¡a practicar!")``.
+    """
+
     # "¡A practicar!" e "¿Qué sabes?" abrem com pontuação invertida antes do termo.
     return re.compile(rf"[¡¿\"'(«]*(?:{alternatives})(?![a-z0-9])") if alternatives else None
 

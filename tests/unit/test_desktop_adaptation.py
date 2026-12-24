@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 from openpyxl import load_workbook
-from synthetic_book import write_synthetic_book
+from synthetic_book import keep_only, write_synthetic_book
 from test_desktop_application import (
     FakeFolderSelector,
     FakePdfPathSelector,
@@ -331,6 +331,20 @@ def test_subscription_mode_without_key(root: tk.Tk, tmp_path: Path) -> None:
     )
     assert setup.model.calls == []
     assert setup.keys.saved == []
+
+
+def test_export_without_requests_says_why(root: tk.Tk, tmp_path: Path) -> None:
+    """Sem nada para adaptar, a janela explica o motivo e não abre a pasta vazia."""
+
+    setup = _Setup(root, tmp_path)
+    keep_only(setup.workspace, "resolvivel")
+
+    setup.panel.export_requests()
+
+    assert setup.app.step_message == "Etapa 4 de 5: nenhum pedido para exportar."
+    assert "Nenhuma atividade para adaptar" in setup.app.status_message
+    assert "ficam como estão" in setup.app.status_message
+    assert setup.opener.opened_paths == []
 
 
 def _write_answer(setup: _Setup, activity_id: str) -> None:

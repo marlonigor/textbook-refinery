@@ -79,6 +79,13 @@ livro:
     audio: [réécoutez]
 ```
 
+Alguns livros não dão título às atividades: elas abrem direto no comando, como
+"Completa con la palabra correcta", em negrito ou em letra maior que o texto. Os
+comandos ficam em `instrucao`. Eles abrem atividade quando a linha começa com
+maiúscula e o livro tem mais instruções em destaque do que atividades com
+título. Num livro com "Exercise 3", a instrução já está dentro da atividade.
+Página lida por OCR fica de fora, porque o OCR não informa negrito.
+
 Títulos de atividade sem número, como "¡A practicar!", entram em
 `atividade_sem_numero` e só contam no começo da linha. Rodapé e cabeçalho que se
 repetem em três páginas ou mais não viram unidade nem atividade. Link de mídia

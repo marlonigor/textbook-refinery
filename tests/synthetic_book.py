@@ -5,6 +5,7 @@ guarda o recurso externo que a auditoria precisa encontrar, ou ``None`` quando a
 atividade se resolve só com o PDF. A última página reúne as transcrições.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -165,6 +166,18 @@ def map_synthetic_book(book: Path) -> tuple[MappedPage, ...]:
         for page in PdfPlumberTextReader().iter_pages(book)
     )
     return finish_markers(pages, DEFAULT_VOCABULARY)
+
+
+def keep_only(workspace: Path, status: str) -> None:
+    """Deixa na auditoria gravada só as atividades de um status.
+
+    Exemplo: ``keep_only(workspace, "resolvivel")``.
+    """
+
+    path = workspace / "03_auditoria" / "auditoria.json"
+    audit = json.loads(path.read_text(encoding="utf-8"))
+    audit["atividades"] = [item for item in audit["atividades"] if item["status"] == status]
+    path.write_text(json.dumps(audit, ensure_ascii=False), encoding="utf-8")
 
 
 def _activity_lines(activity: SyntheticActivity) -> tuple[str, ...]:

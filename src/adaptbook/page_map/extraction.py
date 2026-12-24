@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,9 @@ _POINTS_PER_INCH = 72
 # Teto de pixels por página: um PDF com página gigante não pode esgotar a memória.
 # Uma página A4 a 300 DPI tem cerca de 8,7 milhões de pixels.
 MAX_RENDER_PIXELS = 40_000_000
+# O PDF não marca negrito; o peso aparece no nome da fonte: "ABCDEF+Calibri-Bold",
+# "Frutiger-Bd" e "CMBX10" (LaTeX).
+_BOLD_FONT = re.compile(r"bold|black|heavy|demi|cmbx|[-,]bd", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +217,7 @@ def _page_dimension(page: object, name: str) -> float:
 
 def _page_words(page: object) -> list[Mapping[str, object]]:
     extractor = getattr(page, "extract_words", None)
-    raw_words = extractor() if callable(extractor) else None
+    raw_words = extractor(return_chars=True) if callable(extractor) else None
     if not isinstance(raw_words, list):
         raise PageMapExtractionError("Página PDF inválida: esperado método extract_words().")
     return [word for word in raw_words if isinstance(word, Mapping)]
@@ -234,7 +238,17 @@ def _pdf_word(raw_word: Mapping[str, object]) -> PositionedWord | None:
         _number(raw_word, "x1"),
         _number(raw_word, "bottom"),
         None,
+        _is_bold(raw_word),
     )
+
+
+def _is_bold(raw_word: Mapping[str, object]) -> bool:
+    characters = raw_word.get("chars")
+    if not isinstance(characters, list) or not characters:
+        return False
+    first = characters[0]
+    font = first.get("fontname") if isinstance(first, Mapping) else None
+    return isinstance(font, str) and _BOLD_FONT.search(font) is not None
 
 
 def _number(values: Mapping[str, object], name: str) -> float:

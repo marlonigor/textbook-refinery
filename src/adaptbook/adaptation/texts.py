@@ -15,6 +15,13 @@ CEILING_WARNING = (
     "Para seguir, suba teto_custo_usd no config.yaml."
 )
 
+NO_ACTIVITIES = (
+    "A auditoria não achou nenhuma atividade neste livro. Acrescente em vocabulario_extra, "
+    "no config.yaml, as palavras que abrem as atividades dele e gere o mapa e a auditoria "
+    "de novo."
+)
+NOTHING_TO_REDO = "Nenhuma atividade marcada como refazer na planilha de adaptações."
+
 
 def plan_lines(plan: AdaptationPlan) -> list[str]:
     """Resumo do plano: quantas vão, de que origem, e o custo estimado.
@@ -31,6 +38,24 @@ def plan_lines(plan: AdaptationPlan) -> list[str]:
     if plan.undecided:
         lines.append(f"Sem decisão na revisão, de fora: {len(plan.undecided)}")
     return lines + _cost_lines(plan)
+
+
+def empty_plan_reason(plan: AdaptationPlan) -> str:
+    """Explica por que o plano não tem nenhuma atividade para enviar.
+
+    Exemplo: ``empty_plan_reason(plan)``.
+    """
+
+    if not (plan.done or plan.undecided or plan.kept):
+        return NO_ACTIVITIES
+    reasons = []
+    if plan.kept:
+        reasons.append(f"{len(plan.kept)} ficam como estão (resolvem só com o livro ou você tirou)")
+    if plan.undecided:
+        reasons.append(f"{len(plan.undecided)} esperam sua decisão na planilha de revisão")
+    if plan.done:
+        reasons.append(f"{len(plan.done)} já estão prontas ou aprovadas")
+    return f"Nenhuma atividade para adaptar: {'; '.join(reasons)}."
 
 
 def _cost_lines(plan: AdaptationPlan) -> list[str]:

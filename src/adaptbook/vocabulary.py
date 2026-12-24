@@ -25,6 +25,7 @@ class TermCategory(StrEnum):
     UNIT = "unidade"
     ACTIVITY = "atividade"
     UNNUMBERED_ACTIVITY = "atividade_sem_numero"
+    INSTRUCTION = "instrucao"
     EXERCISE_SECTION = "secao_exercicios"
     TRANSCRIPT = "transcricao"
     ANSWER_KEY = "gabarito"

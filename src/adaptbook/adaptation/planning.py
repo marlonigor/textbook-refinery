@@ -55,6 +55,7 @@ class AdaptationPlan:
     spent_usd: float
     configuration: AdaptbookConfiguration
     workspace_root: Path
+    kept: tuple[str, ...] = ()
 
     def sources(self) -> dict[TextSource, int]:
         """Quantas atividades caem em cada origem de texto-base.
@@ -72,10 +73,9 @@ def plan_adaptation(workspace: BookWorkspace, redo_only: bool = False) -> Adapta
     """
 
     configuration = read_configuration(workspace.configuration_path)
-    audit = _read_audit(workspace.root)
-    selection = select_activities(audit, read_review(workspace.root / AUDIT_FOLDER))
-    context = _context(workspace, configuration)
-    planned, done = _split(selection.to_adapt, context, redo_only)
+    review = read_review(workspace.root / AUDIT_FOLDER)
+    selection = select_activities(_read_audit(workspace.root), review)
+    planned, done = _split(selection.to_adapt, _context(workspace, configuration), redo_only)
     return AdaptationPlan(
         activities=tuple(planned),
         done=tuple(done),
@@ -84,6 +84,7 @@ def plan_adaptation(workspace: BookWorkspace, redo_only: bool = False) -> Adapta
         spent_usd=book_spending(workspace.root),
         configuration=configuration,
         workspace_root=workspace.root,
+        kept=selection.kept,
     )
 
 
