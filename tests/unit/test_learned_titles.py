@@ -112,6 +112,26 @@ def test_title_in_the_vocabulary_keeps_the_instructions() -> None:
     assert [set(marker_lines(page)) for page in kept] == [_truth(page.number) for page in pages]
 
 
+def test_title_right_below_does_not_empty_the_instruction() -> None:
+    """Caso da p92: a "Tarea" logo abaixo deixaria a atividade só com o enunciado."""
+
+    command, homework = "Escriba la pregunta y respuesta:", "TAREA=HOMEWORK"
+    near = [(command, True), ("con tu compañero", False), (homework, True), *[(_BODY, False)] * 6]
+    far = [(command, True), *[(_BODY, False)] * 6, (homework, True), (_BODY, False)]
+    vocabulary = load_vocabulary(None, {TermCategory.UNNUMBERED_ACTIVITY: ["Tarea=homework"]})
+    profile = BookProfile(
+        instrucoes_abrem=True,
+        paginas_amostra=(1,),
+        atividades_amostra=1,
+        acerto_antes=0,
+        acerto_depois=1,
+    )
+
+    marked = mark_pages((_page(1, near), _page(2, far)), vocabulary, profile)
+
+    assert [marker_lines(page) for page in marked] == [(0,), (0, 7)]
+
+
 def test_terms_that_erase_known_activities_are_refused() -> None:
     """A amostra melhora, mas o livro perde os vídeos das outras páginas."""
 

@@ -36,6 +36,8 @@ _LABEL_WORDS = 8
 # O enunciado ocupa até três linhas antes do item "1.".
 _FIRST_ITEM = re.compile(r"\(?1[.)]")
 _ITEMS_WITHIN = 4
+# Enunciado de até quatro linhas; menos texto que isso antes do próximo título é só ele.
+_OPENING_LINES = 4
 # A regra local e a aprendida às vezes marcam o título e a instrução logo abaixo.
 NEARBY_LINES = 1
 
@@ -140,7 +142,17 @@ def mark_pages(
         return marked
     if profile.keeps_instructions:
         marked = add_instructions(marked, vocabulary)
-    return apply_rules(marked, profile.rules, profile.only_rules)
+    ruled = apply_rules(marked, profile.rules, profile.only_rules)
+    return _uncut(ruled, vocabulary) if profile.keeps_instructions else ruled
+
+
+def _uncut(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> tuple[MappedPage, ...]:
+    # As regras aprendidas também podem cortar uma instrução logo abaixo dela.
+    found = instruction_pages(pages, vocabulary)
+    return tuple(
+        dataclasses.replace(p, markers=_without_cuts(p, set(own.markers) & set(p.markers)))
+        for p, own in zip(pages, found, strict=True)
+    )
 
 
 def opens_by_instruction(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> bool:
@@ -164,10 +176,37 @@ def add_instructions(
     """
 
     found = drop_running_titles(instruction_pages(pages, vocabulary))
+    pages = tuple(
+        dataclasses.replace(page, markers=_without_cuts(page, set(extra.markers)))
+        for page, extra in zip(pages, found, strict=True)
+    )
     return tuple(
         dataclasses.replace(page, markers=_joined(page, extra.markers, only_rules=False))
         for page, extra in zip(pages, found, strict=True)
     )
+
+
+def _without_cuts(page: MappedPage, instructions: set[PageMarker]) -> tuple[PageMarker, ...]:
+    """Tira o título que deixaria a instrução logo acima só com o próprio enunciado."""
+
+    return tuple(
+        marker
+        for marker in page.markers
+        if marker.kind is not MarkerType.ACTIVITY
+        or marker in instructions
+        or not any(_leaves_only_opening(page, opening, marker) for opening in instructions)
+    )
+
+
+def _leaves_only_opening(page: MappedPage, opening: PageMarker, title: PageMarker) -> bool:
+    top, size = opening.box.y0, opening.box.y1 - opening.box.y0
+    # A auditoria corta uma linha acima do título.
+    end = title.box.y0 - (title.box.y1 - title.box.y0)
+    middle = page.width / 2
+    if title.box.y0 < opening.box.y1 or (title.box.x0 < middle) != (opening.box.x0 < middle):
+        return False
+    bottoms = [w.y1 for w in page.words if w.y0 >= top - 1 and (w.y0 + w.y1) / 2 < end]
+    return max(bottoms, default=top) - top <= _OPENING_LINES * size
 
 
 def apply_rules(

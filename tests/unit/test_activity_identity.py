@@ -10,24 +10,35 @@ from synthetic_book import write_synthetic_book
 
 from adaptbook.adaptation.planning import plan_adaptation
 from adaptbook.audit.generation import AuditGenerator
-from adaptbook.audit.identity import keep_ids
-from adaptbook.audit.models import AuditDocument, AuditedActivity
+from adaptbook.audit.identity import StartedWork
+from adaptbook.audit.models import AuditDocument, AuditedActivity, BoundingBox
+from adaptbook.audit.segmentation import ActivitySegment
 from adaptbook.configuration import read_configuration, write_configuration
 from adaptbook.page_map.generation import PageMapGenerator, write_page_map
-from adaptbook.page_map.models import MarkerType, PageMarker, enclosing_box
+from adaptbook.page_map.models import MarkerType, PageMarker, PositionedWord, enclosing_box
 from adaptbook.page_map.reading import load_page_map
 from adaptbook.vocabulary import TermCategory
 from adaptbook.workspace import BookWorkspace, BookWorkspaceInitializer
 
 
-def _at(name: str, top: float, bottom: float, label: str = "Observa") -> AuditedActivity:
-    box = {"x0": 40, "y0": top, "x1": 500, "y1": bottom}
-    return activity(id=name, rotulo=label, caixa=box)
+def _at(name: str, top: float, bottom: float, label: str = "Observa") -> ActivitySegment:
+    word = PositionedWord(label, 40, top, 500, bottom, None)
+    return ActivitySegment(name, 12, label, enclosing_box((word,)), (word,), ())
 
 
-def _ids(current: list[AuditedActivity], *used: str) -> list[str]:
-    known = [_at("p012-a01", 100, 200), _at("p012-a02", 200, 300)]
-    return [item.id for item in keep_ids(current, known, frozenset(used))]
+def _old(segment: ActivitySegment) -> AuditedActivity:
+    box = segment.box
+    caixa = {"x0": box.x0, "y0": box.y0, "x1": box.x1, "y1": box.y1}
+    return activity(id=segment.id, rotulo=segment.label, caixa=caixa)
+
+
+def _keep(current: list[ActivitySegment], *used: str) -> tuple[ActivitySegment, ...]:
+    known = _at("p012-a01", 100, 200), _at("p012-a02", 200, 300)
+    return StartedWork(tuple(map(_old, known)), frozenset(used)).keep(tuple(current))
+
+
+def _ids(current: list[ActivitySegment], *used: str) -> list[str]:
+    return [item.id for item in _keep(current, *used)]
 
 
 def test_new_activity_above_does_not_push_the_ids() -> None:
@@ -57,10 +68,22 @@ def test_id_with_work_is_never_given_to_another_activity() -> None:
     current = [_at("p012-a01", 100, 200), _at("p012-a02", 500, 600)]
 
     assert _ids(current, "p012-a02") == ["p012-a01", "p012-a03"]
-    assert [item.id for item in keep_ids(current, (), frozenset({"p012-a02"}))] == [
-        "p012-a01",
-        "p012-a03",
+    without_audit = StartedWork((), frozenset({"p012-a02"})).keep(tuple(current))
+    assert [item.id for item in without_audit] == ["p012-a01", "p012-a03"]
+
+
+def test_new_activity_inside_does_not_shrink_the_one_with_a_sheet() -> None:
+    """Casos p17, p92 e p130: sobrava só o título, e refazer a folha perderia o texto."""
+
+    current = [_at("p012-a01", 100, 126), _at("p012-a02", 126, 200, "Tarea")]
+
+    whole = _keep(current, "p012-a01")
+
+    assert [(item.id, item.label, item.box.y0, item.box.y1) for item in whole] == [
+        ("p012-a01", "Observa", 100, 200)
     ]
+    assert [word.text for word in whole[0].words] == ["Observa", "Tarea"]
+    assert len(_keep(current, "p012-a02")) == 2
 
 
 @pytest.fixture
@@ -71,10 +94,10 @@ def workspace(tmp_path: Path) -> BookWorkspace:
     return made
 
 
-def _places(workspace: BookWorkspace) -> dict[str, tuple[int, str]]:
+def _places(workspace: BookWorkspace) -> dict[str, tuple[int, str, BoundingBox]]:
     text = (workspace.root / "03_auditoria" / "auditoria.json").read_text(encoding="utf-8")
     found = AuditDocument.model_validate_json(text).activities
-    return {item.id: (item.page, item.label) for item in found}
+    return {item.id: (item.page, item.label, item.box) for item in found}
 
 
 def _add_marker_on_top(workspace: BookWorkspace, number: int) -> None:
@@ -103,7 +126,7 @@ def test_new_audit_keeps_ids_of_started_work(workspace: BookWorkspace, folder: s
     AuditGenerator().generate(workspace)
 
     after = _places(workspace)
-    assert "Novo título" in {label for _, label in after.values()}
+    assert "Novo título" in {label for _, label, _ in after.values()}
     assert after.items() >= before.items()
 
 

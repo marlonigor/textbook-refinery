@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from adaptbook.adaptation.storage import work_ids
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
-from adaptbook.audit.identity import keep_ids
+from adaptbook.audit.identity import StartedWork
 from adaptbook.audit.models import (
     AuditDocument,
     AuditedActivity,
@@ -68,8 +68,6 @@ class AuditGenerator:
         folder, review = _review(workspace)
         context = _context(workspace, page_map.pages, review)
         activities, resources = _audit_pages(page_map.pages, context, progress, cancel_requested)
-        used = work_ids(workspace.root) | review.activities.keys()
-        activities = keep_ids(activities, _previous(folder), used)
         document = _document(page_map.source_file_name, activities, resources, context.groups)
         warning = detection_warning(page_map.pages, len(activities), read_profile(workspace.root))
         document = document.model_copy(update={"detection_warning": warning})
@@ -144,6 +142,7 @@ class _AuditContext:
     groups: tuple[IconGroup, ...]
     index: TranscriptIndex
     vocabulary: Vocabulary
+    started: StartedWork
 
 
 def _context(
@@ -156,6 +155,10 @@ def _context(
         group_icons(pages, review.icons),
         build_transcript_index(pages, vocabulary),
         vocabulary,
+        StartedWork(
+            _previous(workspace.root / AUDIT_FOLDER),
+            work_ids(workspace.root) | review.activities.keys(),
+        ),
     )
 
 
@@ -177,7 +180,8 @@ def _audit_pages(
 def _audit_page(page: MappedPage, context: _AuditContext) -> list[AuditedActivity]:
     if page.number in context.skipped:
         return []
-    return [_audit_segment(segment, context) for segment in segment_page(page)]
+    segments = context.started.keep(segment_page(page))
+    return [_audit_segment(segment, context) for segment in segments]
 
 
 def _page_resource(page: MappedPage, context: _AuditContext) -> tuple[PageResource, ...]:
