@@ -112,6 +112,22 @@ def import_sheet(path: Path, document: AuditDocument) -> ReviewDocument:
     return ReviewDocument(atividades=activities, icones=icons)
 
 
+def sheet_defaults(document: AuditDocument, review: ReviewDocument) -> ReviewDocument:
+    """O que ``import_sheet`` leria se ninguém tivesse mexido na planilha exportada.
+
+    Exemplo: ``import_sheet(path, document) == sheet_defaults(document, review)``.
+    """
+
+    activities = {
+        activity.id: review.activities.get(activity.id)
+        or ActivityReview(decisao=_DEFAULT_DECISION[activity.status])
+        for activity in document.activities
+    }
+    labels = {g.sha256: review.icons.get(g.sha256, g.kind) for g in document.icon_groups}
+    icons = {sha256: label for sha256, label in labels.items() if label is not None}
+    return ReviewDocument(atividades=activities, icones=icons)
+
+
 def _activity_row(activity: AuditedActivity, review: ReviewDocument) -> list[object]:
     previous = review.activities.get(activity.id)
     decision = previous.decision if previous else _DEFAULT_DECISION[activity.status]

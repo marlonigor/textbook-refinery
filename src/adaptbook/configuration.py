@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from adaptbook.errors import WorkspaceValidationError
+from adaptbook.file_storage import write_text_atomically
 from adaptbook.vocabulary import TermCategory, Vocabulary, load_vocabulary
 
 # Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
@@ -157,3 +158,15 @@ def read_configuration(path: Path) -> AdaptbookConfiguration:
         return AdaptbookConfiguration.model_validate(contents)
     except (OSError, yaml.YAMLError, ValidationError) as error:
         raise WorkspaceValidationError(f"config.yaml inválido em {path}: {error}") from error
+
+
+def write_configuration(path: Path, configuration: AdaptbookConfiguration) -> None:
+    """Grava o ``config.yaml`` de uma vez.
+
+    Exemplo: ``write_configuration(workspace.configuration_path, configuration)``.
+    """
+
+    contents = yaml.safe_dump(
+        configuration.model_dump(by_alias=True), allow_unicode=True, sort_keys=False
+    )
+    write_text_atomically(path, contents)

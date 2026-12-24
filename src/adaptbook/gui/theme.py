@@ -19,7 +19,7 @@ def apply_theme(root: tk.Tk) -> None:
 
     root.title("Adaptbook")
     root.configure(background=_BODY)
-    root.minsize(880, 600)
+    root.minsize(1080, 640)
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure("Surface.TFrame", background=_SURFACE)
@@ -55,6 +55,8 @@ def _configure_buttons(style: ttk.Style) -> None:
         foreground=[("disabled", _BODY)],
     )
     _configure_secondary_button(style)
+    style.configure("Book.TButton", background=_SURFACE, foreground=_ACCENT, font=(_FONT, 10))
+    style.map("Book.TButton", background=[("active", "#E6F0F4")])
 
 
 def _configure_secondary_button(style: ttk.Style) -> None:

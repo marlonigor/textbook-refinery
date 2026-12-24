@@ -19,6 +19,7 @@ from adaptbook.providers.credentials import CredentialError
 from adaptbook.workspace import BookWorkspace
 
 _STEP = "Etapa 4 de 5"
+_REVIEW_ROW = 2
 _SEND_STATUS = "O modelo está adaptando. Você pode cancelar; o que ficou pronto fica salvo."
 _IMPORT_STATUS = "Conferindo as folhas da sessão do Claude com o validador."
 _EXPORTED = (
@@ -118,7 +119,8 @@ class AdaptationPanel:
         self._opener = opener
         self._frame = ttk.Frame(parent, style="Surface.TFrame")
         self._buttons = _build_buttons(self._frame, self)
-        self._frame.grid(row=8, sticky="w", pady=(24, 0))
+        self.show_details(False)
+        self._frame.grid(row=9, sticky="w", pady=(24, 0))
         self._frame.grid_remove()
 
     def show(self) -> None:
@@ -136,6 +138,20 @@ class AdaptationPanel:
         """
 
         self._frame.grid_remove()
+
+    def show_details(self, visible: bool) -> None:
+        """Mostra ou esconde os botões avulsos; os da revisão ficam sempre à vista.
+
+        Exemplo: ``panel.show_details(True)``.
+        """
+
+        for button in self._buttons:
+            if int(button.grid_info().get("row", 0)) == _REVIEW_ROW:
+                continue
+            if visible:
+                button.grid()
+            else:
+                button.grid_remove()
 
     def set_busy(self, busy: bool) -> None:
         """Trava os botões enquanto outra etapa roda.

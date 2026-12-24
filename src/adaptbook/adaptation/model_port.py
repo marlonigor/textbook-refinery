@@ -10,6 +10,9 @@ from typing import Protocol
 from adaptbook.adaptation.models import AdaptedSheet
 from adaptbook.adaptation.request import AdaptationRequest
 
+# Começo do motivo de parada quando a assinatura chega ao limite de uso.
+USAGE_LIMIT = "limite de uso da sua assinatura atingido"
+
 
 class ModelCallError(Exception):
     """Falha de uma chamada, com mensagem em português para a pessoa.

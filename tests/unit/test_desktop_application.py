@@ -7,15 +7,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from adaptbook.adaptation.automatic import AutomaticAdaptation
+from adaptbook.adaptation.model_port import AdaptationModel, ModelUnavailableError
 from adaptbook.audit.generation import AuditGenerator
+from adaptbook.configuration import ModelSettings
 from adaptbook.gui.adapters import ThreadBackgroundRunner
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import (
     AdaptationDependencies,
+    AutomaticWork,
     BackgroundRunner,
     BackgroundWork,
     DesktopApplicationDependencies,
     PageMapCreator,
+    RecentBookStore,
 )
 from adaptbook.page_map.generation import (
     CancellationCheck,
@@ -78,6 +83,23 @@ class FakeWorkspaceOpener:
         """Guarda o arquivo solicitado pela interface."""
 
         self.opened_paths.append(file_path)
+
+
+class FakeRecentBooks:
+    """Guarda a lista de livros na memória, sem tocar na pasta da pessoa."""
+
+    def __init__(self) -> None:
+        self.roots: list[Path] = []
+
+    def books(self) -> tuple[Path, ...]:
+        """Retorna os livros, do mais novo para o mais antigo."""
+
+        return tuple(self.roots)
+
+    def add(self, workspace_root: Path) -> None:
+        """Põe o livro no topo."""
+
+        self.roots = [workspace_root, *(r for r in self.roots if r != workspace_root)]
 
 
 class FakePageMapCreator:
@@ -368,6 +390,8 @@ def _application(  # noqa: PLR0913
     folder_selector: FakeFolderSelector | None = None,
     runner: BackgroundRunner | None = None,
     adaptation: AdaptationDependencies | None = None,
+    automatic: AutomaticWork | None = None,
+    recent_books: RecentBookStore | None = None,
 ) -> AdaptbookDesktopApplication:
     dependencies = DesktopApplicationDependencies(
         initializer=BookWorkspaceInitializer(clock=_fixed_clock),
@@ -379,9 +403,15 @@ def _application(  # noqa: PLR0913
         page_map_creator=page_map_creator or FakePageMapCreator(),
         audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
+        automatic=automatic or AutomaticAdaptation(_no_claude_code),
+        recent_books=recent_books or FakeRecentBooks(),
         adaptation=adaptation,
     )
     return AdaptbookDesktopApplication(root, dependencies)
+
+
+def _no_claude_code(_settings: ModelSettings) -> AdaptationModel:
+    raise ModelUnavailableError("Não achei o Claude Code neste computador.")
 
 
 def _fixed_clock() -> datetime:

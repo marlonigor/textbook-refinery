@@ -11,9 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-import yaml
-
-from adaptbook.configuration import AdaptbookConfiguration, create_initial_configuration
+from adaptbook.configuration import create_initial_configuration, write_configuration
 from adaptbook.errors import WorkspaceAlreadyExistsError as WorkspaceAlreadyExistsError
 from adaptbook.errors import WorkspaceValidationError as WorkspaceValidationError
 from adaptbook.file_storage import write_text_atomically
@@ -78,6 +76,15 @@ class BookWorkspaceLoader:
         source_pdf = _validate_source_pdf(recorded_source)
         _assert_unchanged_source(source_pdf, manifest)
         return _workspace_paths(normalized_root, source_pdf)
+
+
+def is_workspace(folder: Path) -> bool:
+    """Diz se a pasta é a área de trabalho de um livro.
+
+    Exemplo: ``is_workspace(Path("trabalho/livro"))``.
+    """
+
+    return all((folder / name).is_file() for name in (_CONFIGURATION_FILE, _MANIFEST_FILE))
 
 
 def _current_time() -> datetime:
@@ -206,7 +213,8 @@ def _populate(staging_root: Path, manifest: Mapping[str, object]) -> None:
     for name in ("01_ingestao", "02_mapa", "logs"):
         (staging_root / name).mkdir()
     source_name = Path(_manifest_text(manifest, "arquivo_origem")).name
-    _write_configuration(staging_root / _CONFIGURATION_FILE, Path(source_name))
+    configuration = create_initial_configuration(Path(source_name))
+    write_configuration(staging_root / _CONFIGURATION_FILE, configuration)
     contents = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     write_text_atomically(staging_root / _MANIFEST_FILE, contents)
 
@@ -218,18 +226,6 @@ def _workspace_paths(workspace_root: Path, source_pdf: Path) -> BookWorkspace:
         manifest_path=workspace_root / _MANIFEST_FILE,
         source_pdf_path=source_pdf,
     )
-
-
-def _write_configuration(configuration_path: Path, source_pdf: Path) -> None:
-    configuration = create_initial_configuration(source_pdf)
-    _write_yaml_atomically(configuration_path, configuration)
-
-
-def _write_yaml_atomically(path: Path, configuration: AdaptbookConfiguration) -> None:
-    contents = yaml.safe_dump(
-        configuration.model_dump(by_alias=True), allow_unicode=True, sort_keys=False
-    )
-    write_text_atomically(path, contents)
 
 
 def _manifest_contents(
