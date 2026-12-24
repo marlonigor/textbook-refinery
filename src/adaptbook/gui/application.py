@@ -100,6 +100,12 @@ class AdaptbookDesktopApplication:
         return self._progress.percent
 
     @property
+    def progress_is_moving(self) -> bool:
+        """Diz se a barra está na animação de espera."""
+
+        return self._progress.is_moving
+
+    @property
     def is_busy(self) -> bool:
         """Informa se uma etapa longa está em andamento."""
 
@@ -421,6 +427,8 @@ class AdaptbookDesktopApplication:
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
+        if not busy:
+            self._progress.rest()
         self._actions.set_busy(busy)
         self._recent_list.set_busy(busy)
         if self._adaptation is not None:

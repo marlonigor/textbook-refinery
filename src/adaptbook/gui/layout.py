@@ -137,6 +137,20 @@ class StepProgress:
         self._bar.configure(mode="indeterminate")
         self._bar.start(_BAR_TICK_MS)
 
+    @property
+    def is_moving(self) -> bool:
+        """Diz se a barra está na animação de espera."""
+
+        return str(self._bar.cget("mode")) == "indeterminate"
+
+    def rest(self) -> None:
+        """Para a animação no fim da etapa e mantém o último valor.
+
+        Exemplo: ``progress.rest()``.
+        """
+
+        self.set(self._percent)
+
     def set(self, percent: float) -> None:
         """Mostra o valor e para a animação.
 

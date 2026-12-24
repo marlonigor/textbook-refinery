@@ -129,3 +129,14 @@ def test_bar_moves_until_the_first_number(root: tk.Tk) -> None:
     progress.set(40.0)
 
     assert progress.percent == 40.0
+
+
+def test_bar_stops_when_the_step_ends_without_numbers(root: tk.Tk, tmp_path: Path) -> None:
+    """Etapa que termina sem folha nova não deixa a barra andando à toa."""
+
+    setup = _Setup(root, tmp_path, None)
+
+    setup.app.adapt_book()
+
+    assert not setup.app.is_busy
+    assert not setup.app.progress_is_moving
