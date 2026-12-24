@@ -125,7 +125,7 @@ def test_marks_drafts_until_the_person_approves(book: BookWorkspace) -> None:
     _write_sheet(book, activity_id, origem_texto="texto_criado")
     output = FinalBookGenerator().generate(book)
     assert "Rascunho" in PdfReader(output).pages[1].extract_text()
-    assert "1 folhas estão como rascunho" in read_report(book.root).message()
+    assert "1 folha está como rascunho" in read_report(book.root).message()
 
     record = read_record(book.root, activity_id)
     assert record is not None

@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 
 _SURFACE = "#FFFDF8"
-_BODY = "#F4F1EA"
+BODY_COLOR = "#F4F1EA"
 _INK = "#18212B"
 _MUTED = "#52606D"
 _ACCENT = "#176B87"
@@ -18,12 +18,12 @@ def apply_theme(root: tk.Tk) -> None:
     """
 
     root.title("Adaptbook")
-    root.configure(background=_BODY)
+    root.configure(background=BODY_COLOR)
     root.minsize(1080, 640)
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure("Surface.TFrame", background=_SURFACE)
-    style.configure("Body.TFrame", background=_BODY)
+    style.configure("Body.TFrame", background=BODY_COLOR)
     _configure_labels(style)
     _configure_buttons(style)
     style.configure(
@@ -52,7 +52,7 @@ def _configure_buttons(style: ttk.Style) -> None:
     style.map(
         "Primary.TButton",
         background=[("active", "#12566E"), ("disabled", "#A6BFC9")],
-        foreground=[("disabled", _BODY)],
+        foreground=[("disabled", BODY_COLOR)],
     )
     _configure_secondary_button(style)
     style.configure("Book.TButton", background=_SURFACE, foreground=_ACCENT, font=(_FONT, 10))

@@ -73,7 +73,8 @@ Windows), mostra a estimativa de custo e só envia se você confirmar. A barra
 mostra a atividade atual e **Cancelar** para antes da próxima; o que já ficou
 pronto fica salvo. **Abrir prévia** mostra as folhas adaptadas, **Abrir planilha
 de adaptações** abre a revisão, **Importar revisão** lê aprovar e refazer, e
-**Refazer marcadas** reenvia só as marcadas, com a sua observação.
+**Refazer marcadas** reenvia só as marcadas, com a sua observação. Os botões de
+revisão aparecem quando o arquivo deles existe.
 
 Para continuar um livro depois de fechar o programa, escolha o livro em **Seus livros** ou use **Abrir livro iniciado** com a pasta do PDF, a `trabalho` ou a do livro. O seletor do Windows só mostra pastas, por isso a pasta do livro parece vazia nele. Selecionar de novo o mesmo PDF também reabre a área existente.
 

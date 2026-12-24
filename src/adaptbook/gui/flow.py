@@ -15,8 +15,9 @@ from adaptbook.adaptation.runner import CancellationCheck, Outcome
 from adaptbook.adaptation.subscription import new_answers
 from adaptbook.adaptation.texts import empty_plan_reason
 from adaptbook.audit.generation import review_changed
-from adaptbook.gui.adaptation_panel import AdaptationHost, adaptation_preview_path
-from adaptbook.gui.artifacts import audit_path, page_map_path
+from adaptbook.final_book.report import counted, undecided_message
+from adaptbook.gui.adaptation_panel import AdaptationHost
+from adaptbook.gui.artifacts import adaptation_preview_path, audit_path, page_map_path
 from adaptbook.gui.book_step import FinalBookStep
 from adaptbook.gui.ports import (
     AutomaticWork,
@@ -350,7 +351,7 @@ def result_message(result: AutomaticResult) -> str:
             "Quando as respostas chegarem em 04_adaptacao/respostas, eu importo sozinho."
         )
     if count:
-        parts.append(f"{count} atividades em dúvida ficaram marcadas na planilha da auditoria.")
+        parts.append(undecided_message(count))
     parts += [result.plan.detection_warning, result.warning]
     return " ".join(part for part in parts if part)
 
@@ -358,18 +359,19 @@ def result_message(result: AutomaticResult) -> str:
 def _round_message(result: AutomaticResult) -> str:
     summary = result.summary
     ready = summary.count(Outcome.READY)
-    if result.limit_reached:
-        return (
-            f"{ready} folhas prontas e salvas. Parei: {summary.stop_reason}. "
-            "Tento de novo a cada 30 minutos com a janela aberta."
-        )
     if summary.stop_reason:
-        return (
-            f"{ready} folhas prontas e salvas. Parei: {summary.stop_reason}. "
-            "Clique em Continuar livro para retomar."
+        next_step = (
+            "Tento de novo a cada 30 minutos com a janela aberta."
+            if result.limit_reached
+            else "Clique em Continuar livro para retomar."
         )
+        return f"Folhas prontas e salvas: {ready}. Parei: {summary.stop_reason}. {next_step}"
     if ready:
-        return f"{ready} folhas prontas. Agora é sua vez: revise o livro e a planilha."
+        return (
+            f"{counted(ready, 'folha pronta', 'folhas prontas')}. Agora é sua vez: revise o livro."
+        )
+    if result.plan.done and not result.plan.activities:
+        return "Nada novo na sua revisão."
     if result.plan.activities:
         return "" if summary.outcomes else "Nenhuma folha nova para este livro."
     return empty_plan_reason(result.plan)

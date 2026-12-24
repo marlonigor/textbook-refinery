@@ -89,6 +89,18 @@ def plan_adaptation(workspace: BookWorkspace, redo_only: bool = False) -> Adapta
     )
 
 
+def sheets_progress(workspace_root: Path) -> tuple[int, int]:
+    """Quantas folhas estão prontas e quantas faltam, sem ler o mapa nem o PDF.
+
+    Exemplo: ``ready, missing = sheets_progress(workspace.root)``.
+    """
+
+    selection, _warning = _read_selection(workspace_root)
+    records = (read_record(workspace_root, activity.id) for activity in selection.to_adapt)
+    ready = sum(record is not None and record.status not in _TO_SEND for record in records)
+    return ready, len(selection.to_adapt) - ready
+
+
 def book_spending(workspace_root: Path) -> float:
     """Soma o custo gravado em todas as atividades do livro.
 

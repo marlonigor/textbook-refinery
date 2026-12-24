@@ -136,7 +136,7 @@ def _save(workbook: Workbook, path: Path) -> None:
     except PermissionError as error:
         temporary.unlink(missing_ok=True)
         raise AdaptationReviewError(
-            f"Não consegui gravar {path}. Feche a planilha no Excel e rode de novo."
+            f"Não consegui gravar {path}. Feche a planilha no Excel e tente de novo."
         ) from error
 
 

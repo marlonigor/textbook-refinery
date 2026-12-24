@@ -135,7 +135,10 @@ def _finished_login(process: subprocess.Popen[bytes], cancel_requested: Cancella
 def _installed() -> str:
     executable = find_claude_code()
     if executable is None:
-        raise ModelUnavailableError("Não achei o Claude Code neste computador.")
+        raise ModelUnavailableError(
+            "Não achei o Claude Code neste computador. Instale por "
+            "https://code.claude.com/docs/en/setup e clique em Continuar livro."
+        )
     return executable
 
 
