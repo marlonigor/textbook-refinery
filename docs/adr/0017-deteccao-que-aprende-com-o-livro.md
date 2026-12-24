@@ -40,7 +40,13 @@ Teste de 24/12/2026 com livros abertos. No teste, uma sessão do Claude leu a am
 
 No primeiro livro, o ganho vem das letras espaçadas, sem regra aprendida. Esse ajuste e o da lista numerada nasceram destes testes, então o acerto dos livros 1 e 4 não é de livro inédito. No segundo livro, o resto do erro vem de explicações com o mesmo formato dos exercícios, como "B. Información extra". No alemão, os títulos de gramática também entram na conta.
 
-Os itens 11 e 12 vêm do teste no Windows com o `claude -p` real. Em "Yo puedo", a primeira versão subiu o acerto na amostra de 33% para 63% e perdeu 24 atividades fora dela, quase todas de vídeo. Uma amostra com 10 atividades não enxerga essa perda. Na versão corrigida, o livro foi de 47 para 101 atividades e de 40 para 51 dependentes, sem perder nenhuma. Limite que ficou: 10 aberturas "Comprendamos" são quase todas explicação. A causa provável é a amostra trazer exercício colado nesses títulos. 9 das 10 não viram folha.
+Os itens 11 e 12 vêm do teste no Windows com o `claude -p` real. Em "Yo puedo", a primeira versão subiu o acerto na amostra de 33% para 63% e perdeu 24 atividades fora dela, quase todas de vídeo. Uma amostra com 10 atividades não enxerga essa perda. Na versão corrigida, uma área nova vai de 47 para 96 atividades e de 40 para 49 dependentes, sem perder nenhuma. Na área com 40 folhas prontas, todas seguem ligadas à mesma atividade.
+
+Limites que ficaram nesse livro:
+
+- "Comprendamos" abre atividade, e quase sempre é explicação. A maioria não vira folha.
+- Quando um título aprendido vem logo abaixo de um enunciado curto, as duas tarefas ficam na mesma atividade (p. 17, 92, 107 e 130). A folha pode juntar as duas.
+- Se uma atividade passa a abrir num título logo acima, a anterior perde o fim da caixa (p. 151, 35 pontos).
 
 ## Consequências
 
