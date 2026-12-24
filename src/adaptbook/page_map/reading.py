@@ -72,8 +72,8 @@ def _word(raw: Mapping[str, object]) -> PositionedWord:
     confidence = raw.get("confianca")
     if confidence is not None and not isinstance(confidence, int | float):
         raise TypeError(f"confianca inválida: {confidence!r}")
-    box = _box(raw)
-    return PositionedWord(_text(raw, "texto"), box.x0, box.y0, box.x1, box.y1, confidence)
+    box, bold = _box(raw), raw.get("negrito") is True
+    return PositionedWord(_text(raw, "texto"), box.x0, box.y0, box.x1, box.y1, confidence, bold)
 
 
 def _marker(raw: Mapping[str, object]) -> PageMarker:

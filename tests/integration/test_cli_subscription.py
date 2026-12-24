@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from synthetic_book import keep_only
 from test_cli_adapt import _activity_ids, _sheet, workspace  # noqa: F401
 from typer.testing import CliRunner
 
@@ -110,6 +111,21 @@ def test_redo_exports_reviewer_note(workspace: Path) -> None:  # noqa: F811
     request = (requests_folder(workspace) / f"{ids[0]}.md").read_text(encoding="utf-8")
     assert "A pessoa pediu para refazer. Observação: mais curto" in request
     assert len(list(requests_folder(workspace).glob("p*-a*.md"))) == 1
+
+
+def test_export_without_requests_says_why(workspace: Path) -> None:  # noqa: F811
+    """Zero pedidos vem com o motivo, no lugar do convite para abrir a pasta."""
+
+    redo = CliRunner().invoke(app, ["exportar-pedidos", str(workspace), "--refazer"])
+    keep_only(workspace, "revisar")
+    undecided = CliRunner().invoke(app, ["exportar-pedidos", str(workspace)])
+    keep_only(workspace, "")
+    empty = CliRunner().invoke(app, ["exportar-pedidos", str(workspace)])
+
+    assert "Nenhuma atividade marcada como refazer" in redo.output
+    assert "esperam sua decisão" in undecided.output
+    assert "não achou nenhuma atividade" in empty.output
+    assert "Abra uma sessão" not in redo.output + undecided.output + empty.output
 
 
 def test_export_reports_missing_workspace(tmp_path: Path) -> None:

@@ -8,13 +8,14 @@ from adaptbook.audit.review import Decision, ReviewDocument
 
 @dataclass(frozen=True, slots=True)
 class Selection:
-    """Atividades a adaptar e as que ainda esperam decisão da pessoa.
+    """Atividades a adaptar, as que esperam decisão e as que ficam como estão.
 
     Exemplo: ``select_activities(audit, review).to_adapt``.
     """
 
     to_adapt: tuple[AuditedActivity, ...]
     undecided: tuple[str, ...]
+    kept: tuple[str, ...] = ()
 
 
 def select_activities(audit: AuditDocument, review: ReviewDocument) -> Selection:
@@ -27,13 +28,16 @@ def select_activities(audit: AuditDocument, review: ReviewDocument) -> Selection
 
     to_adapt: list[AuditedActivity] = []
     undecided: list[str] = []
+    kept: list[str] = []
     for activity in audit.activities:
         decision = _decision(activity, review)
         if decision is Decision.ADAPT:
             to_adapt.append(activity)
         elif decision is None:
             undecided.append(activity.id)
-    return Selection(tuple(to_adapt), tuple(undecided))
+        else:
+            kept.append(activity.id)
+    return Selection(tuple(to_adapt), tuple(undecided), tuple(kept))
 
 
 def _decision(activity: AuditedActivity, review: ReviewDocument) -> Decision | None:

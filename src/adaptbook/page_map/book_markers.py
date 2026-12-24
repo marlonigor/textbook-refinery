@@ -4,11 +4,13 @@ Unidade vale na primeira vez que aparece, fora do sumário. Rodapé e cabeçalho
 se repetem em quase toda página ("Unidad 1 - ¡A conocernos!") e não são títulos.
 Subtítulos com letra ("A. What's your name?") seguem a ordem do alfabeto;
 iniciais soltas numa tabela não seguem. Seções "Exercises" atravessam páginas.
+Livro que quase não dá título às atividades é cortado nas instruções em destaque.
 """
 
 import dataclasses
 from collections import Counter
 
+from adaptbook.page_map.instructions import instruction_pages
 from adaptbook.page_map.models import MappedPage, MarkerType, PageMarker
 from adaptbook.page_map.sections import ExerciseSections
 from adaptbook.vocabulary import Vocabulary
@@ -24,7 +26,7 @@ _MAX_LETTER_GAP = 3
 
 
 def finish_markers(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> tuple[MappedPage, ...]:
-    """Tira títulos corridos e letras fora de ordem, e marca tarefas de seção.
+    """Tira títulos corridos e letras fora de ordem; marca tarefas e instruções.
 
     Exemplo: ``finish_markers(tuple(pages), settings.vocabulary())``.
     """
@@ -37,7 +39,24 @@ def finish_markers(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> tup
         kept = letters.keep(units.keep(kept))
         kept += sections.markers(page.words, kept)
         finished.append(dataclasses.replace(page, markers=kept))
-    return tuple(finished)
+    return _open_by_instruction(tuple(finished), vocabulary)
+
+
+def _open_by_instruction(
+    pages: tuple[MappedPage, ...], vocabulary: Vocabulary
+) -> tuple[MappedPage, ...]:
+    # Num livro com títulos ("Exercise 3"), a instrução em negrito já está dentro de
+    # uma atividade e a partiria em duas. Só vale quando ela é o padrão do livro.
+    found = instruction_pages(pages, vocabulary)
+    running = _running_titles(found)
+    instructions = [tuple(m for m in p.markers if _key(m, p) not in running) for p in found]
+    titled = sum(m.kind is MarkerType.ACTIVITY for page in pages for m in page.markers)
+    if sum(map(len, instructions)) <= titled:
+        return pages
+    return tuple(
+        dataclasses.replace(page, markers=page.markers + extra)
+        for page, extra in zip(pages, instructions, strict=True)
+    )
 
 
 def _key(marker: PageMarker, page: MappedPage) -> tuple[MarkerType, str] | None:

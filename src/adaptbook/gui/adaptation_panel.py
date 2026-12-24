@@ -12,7 +12,7 @@ from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_shee
 from adaptbook.adaptation.runner import CancellationCheck, Outcome, RunSummary
 from adaptbook.adaptation.storage import ADAPTATION_FOLDER
 from adaptbook.adaptation.subscription import answered_plan, export_requests
-from adaptbook.adaptation.texts import plan_lines, summary_line
+from adaptbook.adaptation.texts import empty_plan_reason, plan_lines, summary_line
 from adaptbook.gui.ports import AdaptationDependencies, LongStep, WorkspaceOpener
 from adaptbook.page_map.generation import PageMapProgressReporter
 from adaptbook.providers.credentials import CredentialError
@@ -205,6 +205,12 @@ class AdaptationPanel:
             self._host.report_error("Não foi possível preparar as adaptações.", error)
             return None
 
+    def _plan_when_idle(self) -> AdaptationPlan | None:
+        workspace = self._host.book_workspace
+        if workspace is None or self._host.is_busy:
+            return None
+        return self._plan(workspace, redo_only=False)
+
     def _launch(self, workspace: BookWorkspace, plan: AdaptationPlan, from_files: bool) -> None:
         creator = _RoundCreator(self._dependencies, plan, from_files)
         verb = "conferindo" if from_files else "enviando"
@@ -237,23 +243,22 @@ class AdaptationPanel:
     def export_requests(self) -> None:
         """Modo assinatura: grava os pedidos e abre a pasta, sem chave de API.
 
+        Plano vazio também passa pela gravação: ela tira pedidos de rodadas antigas.
+
         Exemplo: ``panel.export_requests()``.
         """
 
-        workspace = self._host.book_workspace
-        if workspace is None or self._host.is_busy:
-            return
-        plan = self._plan(workspace, redo_only=False)
+        plan = self._plan_when_idle()
         if plan is None:
             return
         try:
             folder = export_requests(plan)
-            self._opener.open_workspace(folder)
+            if plan.activities:
+                self._opener.open_workspace(folder)
         except OSError as error:
             self._host.report_error("Não foi possível exportar os pedidos.", error)
             return
-        status = _EXPORTED.format(count=len(plan.activities), folder=folder)
-        self._host.end_long_step(f"{_STEP}: pedidos exportados.", status)
+        self._host.end_long_step(*_export_result(plan, folder))
 
     def import_answers(self) -> None:
         """Modo assinatura: confere as folhas em ``respostas`` com o validador.
@@ -318,6 +323,13 @@ class AdaptationPanel:
             f"Para refazer: {counts.redo}."
         )
         self._host.end_long_step(f"{_STEP}: revisão importada.", status)
+
+
+def _export_result(plan: AdaptationPlan, folder: Path) -> tuple[str, str]:
+    if not plan.activities:
+        return f"{_STEP}: nenhum pedido para exportar.", empty_plan_reason(plan)
+    status = _EXPORTED.format(count=len(plan.activities), folder=folder)
+    return f"{_STEP}: pedidos exportados.", status
 
 
 def _build_buttons(frame: ttk.Frame, panel: AdaptationPanel) -> tuple[ttk.Button, ...]:

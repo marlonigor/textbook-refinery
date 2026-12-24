@@ -42,6 +42,7 @@ class PositionedWord:
     x1: float
     y1: float
     confidence: float | None
+    bold: bool = False
 
     def as_mapping(self) -> dict[str, str | float | None]:
         """Converte a palavra para o formato persistido no JSON.
@@ -49,7 +50,7 @@ class PositionedWord:
         Exemplo: ``word.as_mapping()["texto"]``.
         """
 
-        return {
+        mapping: dict[str, str | float | None] = {
             "texto": self.text,
             "x0": self.x0,
             "y0": self.y0,
@@ -57,6 +58,8 @@ class PositionedWord:
             "y1": self.y1,
             "confianca": self.confidence,
         }
+        # Só o negrito é gravado: a chave em toda palavra incharia o mapa do livro.
+        return mapping | {"negrito": True} if self.bold else mapping
 
 
 @dataclass(frozen=True, slots=True)
