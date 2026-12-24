@@ -82,6 +82,28 @@ class ModelReply:
     usage: ModelUsage
 
 
+@dataclass(frozen=True, slots=True)
+class TextReply:
+    """Texto da resposta e o gasto da chamada; ``usage`` falta quando o modelo não conta.
+
+    Exemplo: ``TextReply("{}", None).text``.
+    """
+
+    text: str
+    usage: ModelUsage | None = None
+
+
+class TextModel(Protocol):
+    """Responde a uma pergunta em texto, sem ferramentas.
+
+    Exemplo: ``model.ask("Responda em JSON.", "<livro>...</livro>")``.
+    """
+
+    def ask(self, system_prompt: str, message: str) -> TextReply:
+        """Devolve a resposta em texto ou levanta ``ModelCallError``."""
+        ...
+
+
 class AdaptationModel(Protocol):
     """Escreve a folha adaptada de uma atividade.
 

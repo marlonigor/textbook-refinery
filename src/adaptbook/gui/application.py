@@ -44,7 +44,7 @@ class AdaptbookDesktopApplication:
         self._steps_visible = False
         self._adaptation: AdaptationPanel | None = None
         self.book = FinalBookStep(self, dependencies.book_creator, dependencies.opener)
-        self.flow = AutomaticFlow(self, dependencies.automatic, self.book, self._cancel_event)
+        self.flow = AutomaticFlow(self, dependencies, self.book, self._cancel_event)
         apply_theme(root)
         self._build_layout()
 

@@ -30,9 +30,20 @@ do plano. No limite, o Adaptbook guarda o que está pronto e tenta de novo a cad
 A sua parte é a revisão. Marque `aprovar` ou `refazer` na planilha de adaptações e,
 se quiser, decida as atividades em dúvida na planilha da auditoria. Salve, feche o
 Excel e clique em **Continuar livro**: as escolhas entram sozinhas e o PDF final é
-montado de novo. O idioma
-ensinado é detectado do livro enquanto você não editar o `config.yaml`. O nível
-começa em `A2`: ajuste `nivel` ali se o livro for outro.
+montado de novo.
+
+### Qualquer livro
+
+O Adaptbook atende livros de espanhol, inglês, alemão, francês, italiano e
+português, de qualquer editora ou formato. Antes da auditoria, o Claude lê uma
+amostra de 20 a 60 páginas e aponta como aquele livro abre as atividades. O
+Adaptbook mede se isso melhora a detecção e aplica o padrão ao livro todo. O
+resultado fica em `02_mapa/perfil_livro.json`. A mesma leitura preenche o idioma
+ensinado e o nível, enquanto você não editar o `config.yaml`.
+
+Se a detecção ficar fraca, o resumo avisa. Sem o Claude Code, valem as regras
+comuns, com o mesmo aviso. Livro com decisão ou folha pronta mantém a detecção
+antiga. Os detalhes estão no [ADR-0017](docs/adr/0017-deteccao-que-aprende-com-o-livro.md).
 
 ### Etapas avulsas
 
@@ -201,7 +212,7 @@ O comando verifica formatação, lint, tipos estritos, limites de código, teste
 
 ## Privacidade e custos
 
-A seleção do livro e as primeiras etapas rodam localmente. O PDF nunca sai do computador. Só a etapa das folhas chama o modelo, pelo Claude Code com a sua assinatura ou pelo `adapt` com chave de API. O Claude Code recebe só o texto das atividades e das páginas delas, sem ferramentas e sem acesso aos seus arquivos. O `adapt` envia o texto da atividade e da página, mostra a estimativa antes, respeita o teto de custo e lê a chave do Gerenciador de Credenciais do Windows (`adaptbook chave gravar`), nunca de arquivo versionado. O registro `logs/modelo.jsonl` guarda custo e tokens, sem texto do livro.
+A seleção do livro e as primeiras etapas rodam localmente. O PDF nunca sai do computador. Duas etapas chamam o modelo: a leitura da amostra, pelo Claude Code com a sua assinatura, e a das folhas, pelo Claude Code ou pelo `adapt` com chave de API. O Claude Code recebe só o texto da amostra, das atividades e das páginas delas, sem ferramentas e sem acesso aos seus arquivos. O `adapt` envia o texto da atividade e da página, mostra a estimativa antes, respeita o teto de custo e lê a chave do Gerenciador de Credenciais do Windows (`adaptbook chave gravar`), nunca de arquivo versionado. O registro `logs/modelo.jsonl` guarda custo e tokens, sem texto do livro.
 
 ## Solução de problemas
 

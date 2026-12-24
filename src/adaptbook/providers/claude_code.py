@@ -25,6 +25,7 @@ from adaptbook.adaptation.model_port import (
     ModelResponseError,
     ModelUnavailableError,
     ModelUsage,
+    TextReply,
 )
 from adaptbook.adaptation.models import AdaptedSheet
 from adaptbook.adaptation.prompt import RESPONSE_SCHEMA, SYSTEM_PROMPT, user_message
@@ -58,15 +59,28 @@ _SCHEMA_GIVEN_UP = "error_max_structured_output_retries"
 
 
 def connect_claude_code(settings: ModelSettings) -> "ClaudeCodeModel":
-    """Acha o Claude Code e confere se ele está com login de assinatura.
+    """Prepara o Claude Code para escrever folhas, depois de conferir o login.
 
     Exemplo: ``connect_claude_code(configuration.model).adapt(request, None)``.
     """
 
+    return ClaudeCodeModel(_signed_in(), settings)
+
+
+def connect_claude_text(settings: ModelSettings) -> "ClaudeCodeText":
+    """Prepara o Claude Code para perguntas em texto, depois de conferir o login.
+
+    Exemplo: ``connect_claude_text(configuration.model).ask(system_prompt, message)``.
+    """
+
+    return ClaudeCodeText(_signed_in(), settings)
+
+
+def _signed_in() -> str:
     executable = _installed()
     method = _login_method(executable)
     if method in _SUBSCRIPTION_LOGINS:
-        return ClaudeCodeModel(executable, settings)
+        return executable
     if method == "none":
         raise ModelUnavailableError(f"{LOGIN_REQUIRED}.")
     if method is None:
@@ -141,20 +155,16 @@ def find_claude_code() -> str | None:
     return shutil.which("claude") or shutil.which("claude", path=str(folder))
 
 
-class ClaudeCodeModel:
-    """Implementa ``AdaptationModel`` com ``claude -p``, que usa os limites do plano.
+class ClaudeCodeText:
+    """Faz perguntas ao Claude Code, que usa os limites do plano.
 
-    Exemplo: ``ClaudeCodeModel("claude", settings).adapt(request, None)``.
+    Exemplo: ``ClaudeCodeText("claude", settings).ask("Responda em JSON.", pergunta)``.
     """
 
-    def __init__(self, executable: str, settings: ModelSettings) -> None:
-        # Pasta vazia: nenhum CLAUDE.md ou gancho da pasta do livro entra na chamada.
-        self._folder = tempfile.TemporaryDirectory(
-            prefix="adaptbook-claude-", ignore_cleanup_errors=True
-        )
-        self._cwd = Path(self._folder.name)
-        (self._cwd / _PROMPT_FILE).write_text(_system_prompt(), encoding="utf-8")
-        self._command = _command(executable, settings)
+    def __init__(
+        self, executable: str, settings: ModelSettings, schema: Mapping[str, Any] | None = None
+    ) -> None:
+        self._command = [*_command(executable, settings), *_schema_option(executable, schema)]
         self._cancel_requested: CancellationCheck = _never
 
     def cancel_when(self, cancel_requested: CancellationCheck) -> None:
@@ -165,33 +175,72 @@ class ClaudeCodeModel:
 
         self._cancel_requested = cancel_requested
 
+    def ask(self, system_prompt: str, message: str) -> TextReply:
+        """Envia a pergunta pela entrada padrão e devolve o texto e os tokens gastos.
+
+        Exemplo: ``model.ask(system_prompt, message).text``.
+        """
+
+        reply, usage = self.reply(system_prompt, message)
+        return TextReply(str(reply.get("result", "")), usage)
+
+    def reply(self, system_prompt: str, message: str) -> tuple[dict[str, Any], ModelUsage]:
+        """Como ``ask``, com todos os campos da resposta e os tokens gastos.
+
+        Exemplo: ``reply, usage = model.reply(system_prompt, message)``.
+        """
+
+        limits = ProcessLimits(_ANSWER_TIMEOUT_SECONDS, self._cancel_requested)
+        # Pasta vazia: nenhum CLAUDE.md ou gancho da pasta do livro entra na chamada.
+        with tempfile.TemporaryDirectory(
+            prefix="adaptbook-claude-", ignore_cleanup_errors=True
+        ) as folder:
+            (Path(folder) / _PROMPT_FILE).write_text(system_prompt, encoding="utf-8")
+            finished = _run(self._command, message, Path(folder), limits)
+        return _answer(finished)
+
+
+class ClaudeCodeModel:
+    """Implementa ``AdaptationModel`` com ``claude -p``.
+
+    Exemplo: ``ClaudeCodeModel("claude", settings).adapt(request, None)``.
+    """
+
+    def __init__(self, executable: str, settings: ModelSettings) -> None:
+        self._text = ClaudeCodeText(executable, settings, RESPONSE_SCHEMA)
+        self._system_prompt = _system_prompt()
+
+    def cancel_when(self, cancel_requested: CancellationCheck) -> None:
+        """Encerra as chamadas em andamento quando a pessoa cancela.
+
+        Exemplo: ``model.cancel_when(cancel_event.is_set)``.
+        """
+
+        self._text.cancel_when(cancel_requested)
+
     def adapt(self, request: AdaptationRequest, feedback: str | None) -> ModelReply:
-        """Envia uma atividade pela entrada padrão e devolve a folha validada.
+        """Envia uma atividade e devolve a folha validada.
 
         Exemplo: ``model.adapt(request, None).sheet``.
         """
 
-        message = user_message(request, feedback)
-        limits = ProcessLimits(_ANSWER_TIMEOUT_SECONDS, self._cancel_requested)
-        reply = _reply(_run(self._command, message, self._cwd, limits))
-        usage = _usage(reply)
-        if reply.get("stop_reason") == "refusal":
-            raise ModelRefusalError("O modelo recusou adaptar esta atividade.", usage)
-        if reply.get("is_error"):
-            raise _call_error(reply, usage)
+        reply, usage = self._text.reply(self._system_prompt, user_message(request, feedback))
         return ModelReply(_sheet(reply, request.activity_id, usage), usage)
 
 
-def _reply(finished: Finished) -> dict[str, Any]:
+def _answer(finished: Finished) -> tuple[dict[str, Any], ModelUsage]:
     reply = _json(finished.output)
-    if "result" in reply or "structured_output" in reply:
-        return reply
+    usage = _usage(reply)
     if reply.get("subtype") == _SCHEMA_GIVEN_UP:
-        raise ModelResponseError(
-            "Resposta fora do contrato: o Claude não seguiu o esquema.", _usage(reply)
-        )
-    detail = (finished.errors or finished.output).strip()[-300:]
-    raise ModelUnavailableError(f"O Claude Code não respondeu: {detail or finished.code}")
+        raise ModelResponseError("Resposta fora do contrato: o Claude não seguiu o esquema.", usage)
+    if "result" not in reply and "structured_output" not in reply:
+        detail = (finished.errors or finished.output).strip()[-300:]
+        raise ModelUnavailableError(f"O Claude Code não respondeu: {detail or finished.code}")
+    if reply.get("stop_reason") == "refusal":
+        raise ModelRefusalError("O modelo recusou este pedido.", usage)
+    if reply.get("is_error"):
+        raise _call_error(reply, usage)
+    return reply, usage
 
 
 def _sheet(reply: Mapping[str, Any], source: str, usage: ModelUsage) -> AdaptedSheet:
@@ -213,15 +262,14 @@ def _command(executable: str, settings: ModelSettings) -> list[str]:
         "--system-prompt-file", _PROMPT_FILE,
         "--model", settings.name,
         "--effort", settings.effort,
-        *_schema_option(executable),
     ]  # fmt: skip
 
 
-def _schema_option(executable: str) -> list[str]:
+def _schema_option(executable: str, schema: Mapping[str, Any] | None) -> list[str]:
     # As aspas do JSON não sobrevivem ao claude.cmd; ali valem o esquema do prompt e o validador.
-    if executable.lower().endswith((".cmd", ".bat")):
+    if schema is None or executable.lower().endswith((".cmd", ".bat")):
         return []
-    return ["--json-schema", json.dumps(RESPONSE_SCHEMA)]
+    return ["--json-schema", json.dumps(schema)]
 
 
 def _system_prompt() -> str:

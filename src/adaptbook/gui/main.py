@@ -16,8 +16,13 @@ from adaptbook.gui.adapters import (
 )
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import AdaptationDependencies, DesktopApplicationDependencies
+from adaptbook.page_map.book_reading import BookLearner
 from adaptbook.page_map.generation import PageMapGenerator
-from adaptbook.providers.claude_code import connect_claude_code, login_claude_code
+from adaptbook.providers.claude_code import (
+    connect_claude_code,
+    connect_claude_text,
+    login_claude_code,
+)
 from adaptbook.recent_books import RecentBooks, recent_books_path
 from adaptbook.workspace import BookWorkspaceInitializer, BookWorkspaceLoader
 
@@ -44,6 +49,7 @@ def _dependencies(root: tk.Tk) -> DesktopApplicationDependencies:
         audit_creator=AuditGenerator(),
         runner=ThreadBackgroundRunner(root),
         automatic=AutomaticAdaptation(connect_claude_code, login_claude_code),
+        learner=BookLearner(connect_claude_text),
         book_creator=FinalBookGenerator(),
         recent_books=RecentBooks(recent_books_path()),
         adaptation=_adaptation_dependencies(root),

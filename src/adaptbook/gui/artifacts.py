@@ -41,9 +41,11 @@ def audit_summary(output_path: Path) -> str:
     Exemplo: ``audit_summary(workspace.root / "03_auditoria" / "auditoria.json")``.
     """
 
-    summary = AuditDocument.model_validate_json(output_path.read_text(encoding="utf-8")).summary()
-    return (
+    document = AuditDocument.model_validate_json(output_path.read_text(encoding="utf-8"))
+    summary = document.summary()
+    text = (
         f"{summary['atividades']} atividades: {summary['dependentes']} dependentes, "
         f"{summary['revisar']} para revisar e {summary['resolviveis']} resolvíveis. "
         "Confira na planilha."
     )
+    return f"{text} {document.detection_warning}".strip()

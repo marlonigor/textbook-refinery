@@ -20,7 +20,7 @@ A documentação oficial, conferida em 24/12/2026, diz que:
 2. **Claude Code local.** O app chama o `claude` instalado e logado pela própria pessoa, no computador dela. Sem login, o app abre `claude auth login`, que é o fluxo oficial, e continua quando ele termina. O Adaptbook não tem tela de login própria e não lê credencial.
 3. **Só assinatura.** O app confere `claude auth status` antes da rodada e tira do ambiente as variáveis que levariam à cobrança por API. Outro tipo de login é recusado.
 4. **Sem ferramentas.** A chamada usa `--tools ""`, `--safe-mode`, `--strict-mcp-config` e uma pasta temporária vazia. Vale o ADR-0013: o texto do livro é dado, e a resposta passa pelo mesmo validador. O formato vem de `--json-schema`, a saída estruturada do Claude Code. No `claude.cmd` do npm, que perde as aspas do esquema, valem o esquema do prompt e o validador. Folha reprovada volta com todos os motivos, até três tentativas. Cancelar encerra as chamadas em andamento, e a atividade fica como estava.
-5. **Sem confirmação de custo.** O item 4 do ADR-0013 vale para a API paga. Na assinatura não há cobrança por chamada, e a janela avisa que o texto das atividades vai ao Claude.
+5. **Sem confirmação de custo.** O item 4 do ADR-0013 vale para a API paga. Na assinatura não há cobrança por chamada, e a janela avisa o que vai ao Claude: o texto das atividades e a amostra do ADR-0017.
 6. **Plano B.** Sem Claude Code, o app exporta os pedidos e importa sozinho as respostas mais novas que o estado da atividade.
 7. **Dúvidas não travam.** Atividade "revisar" sem decisão fica marcada na planilha da auditoria, e o resto segue.
 8. **Revisão humana no fim.** Continua obrigatória, como no ADR-0015.

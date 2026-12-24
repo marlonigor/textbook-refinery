@@ -166,6 +166,21 @@ class AutomaticWork(Protocol):
         """Abre o login do Claude e espera; ``False`` se a pessoa cancelar."""
 
 
+class BookLearning(Protocol):
+    """Define o aprendizado de como o livro marca as atividades.
+
+    Exemplo: ``if learner.needed(workspace): learner.learn(workspace)``.
+    """
+
+    def needed(self, workspace: BookWorkspace) -> bool:
+        """Diz se o livro ainda não foi lido e nenhum trabalho depende do mapa atual."""
+
+    def learn(
+        self, workspace: BookWorkspace, cancel_requested: CancellationCheck | None = None
+    ) -> Path:
+        """Lê a amostra, ajusta o mapa e devolve o caminho do perfil."""
+
+
 class RecentBookStore(Protocol):
     """Define a lista de livros abertos há pouco.
 
@@ -223,6 +238,7 @@ class DesktopApplicationDependencies:
     audit_creator: PageMapCreator
     runner: BackgroundRunner
     automatic: AutomaticWork
+    learner: BookLearning
     book_creator: PageMapCreator
     recent_books: RecentBookStore
     adaptation: AdaptationDependencies | None = None

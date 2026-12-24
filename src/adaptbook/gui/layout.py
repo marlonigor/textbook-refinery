@@ -5,8 +5,8 @@ from tkinter import ttk
 
 _TEXT_WIDTH = 640
 _PROMISE = (
-    "O PDF original não será alterado. Só o texto das atividades vai ao Claude, "
-    "pela sua assinatura."
+    "O PDF original não será alterado. Vão ao Claude, pela sua assinatura, "
+    "o texto das atividades e uma amostra de até 60 páginas."
 )
 
 

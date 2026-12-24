@@ -4,8 +4,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from adaptbook.adaptation.storage import work_ids
 from adaptbook.audit.detection import detect
 from adaptbook.audit.icons import group_icons
+from adaptbook.audit.identity import StartedWork
 from adaptbook.audit.models import (
     AuditDocument,
     AuditedActivity,
@@ -14,6 +18,7 @@ from adaptbook.audit.models import (
     IconGroup,
     PageResource,
 )
+from adaptbook.audit.quality import detection_warning
 from adaptbook.audit.review import (
     REVIEW_SHEET,
     ReviewDocument,
@@ -27,6 +32,7 @@ from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index,
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
 from adaptbook.page_map.models import MappedPage
+from adaptbook.page_map.profile import read_profile
 from adaptbook.page_map.reading import load_page_map
 from adaptbook.vocabulary import Vocabulary
 from adaptbook.workspace import BookWorkspace
@@ -63,6 +69,8 @@ class AuditGenerator:
         context = _context(workspace, page_map.pages, review)
         activities, resources = _audit_pages(page_map.pages, context, progress, cancel_requested)
         document = _document(page_map.source_file_name, activities, resources, context.groups)
+        warning = detection_warning(page_map.pages, len(activities), read_profile(workspace.root))
+        document = document.model_copy(update={"detection_warning": warning})
         output_path = _write(folder, document)
         export_sheet(document, review, folder / REVIEW_SHEET)
         return output_path
@@ -115,6 +123,14 @@ def _document(
     )
 
 
+def _previous(folder: Path) -> tuple[AuditedActivity, ...]:
+    try:
+        text = (folder / AUDIT_FILE).read_text(encoding="utf-8")
+        return AuditDocument.model_validate_json(text).activities
+    except (OSError, ValidationError):
+        return ()
+
+
 def _review(workspace: BookWorkspace) -> tuple[Path, ReviewDocument]:
     folder = workspace.root / AUDIT_FOLDER
     return folder, read_review(folder)
@@ -126,6 +142,7 @@ class _AuditContext:
     groups: tuple[IconGroup, ...]
     index: TranscriptIndex
     vocabulary: Vocabulary
+    started: StartedWork
 
 
 def _context(
@@ -138,6 +155,10 @@ def _context(
         group_icons(pages, review.icons),
         build_transcript_index(pages, vocabulary),
         vocabulary,
+        StartedWork(
+            _previous(workspace.root / AUDIT_FOLDER),
+            work_ids(workspace.root) | review.activities.keys(),
+        ),
     )
 
 
@@ -159,7 +180,8 @@ def _audit_pages(
 def _audit_page(page: MappedPage, context: _AuditContext) -> list[AuditedActivity]:
     if page.number in context.skipped:
         return []
-    return [_audit_segment(segment, context) for segment in segment_page(page)]
+    segments = context.started.keep(segment_page(page))
+    return [_audit_segment(segment, context) for segment in segments]
 
 
 def _page_resource(page: MappedPage, context: _AuditContext) -> tuple[PageResource, ...]:

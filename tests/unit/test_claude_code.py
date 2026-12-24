@@ -52,8 +52,15 @@ class _Claude:
         environment: dict[str, str],
         limits: ProcessLimits,
     ) -> Finished:
-        options = {"input": message, "cwd": folder, "env": environment, "limits": limits}
+        options: dict[str, Any] = {
+            "input": message,
+            "cwd": folder,
+            "env": environment,
+            "limits": limits,
+        }
         self.calls.append((command, options))
+        prompt = Path(options["cwd"]) / "sistema.txt"
+        self.system_prompt = prompt.read_text(encoding="utf-8") if prompt.is_file() else ""
         output = self._outputs.pop(0)
         if isinstance(output, Exception):
             raise output
@@ -91,7 +98,7 @@ def test_sends_activity_with_subscription_and_no_tools(monkeypatch: pytest.Monke
     assert "ANTHROPIC_API_KEY" not in options["env"]
     assert "CLAUDE_CODE_USE_BEDROCK" not in options["env"]
     assert options["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "da-assinatura"
-    assert '"gabarito"' in (options["cwd"] / "sistema.txt").read_text(encoding="utf-8")
+    assert '"gabarito"' in claude.system_prompt
     assert reply.sheet.title == "Folha"
     assert (reply.usage.input_tokens, reply.usage.output_tokens, reply.usage.usd) == (15, 7, 0.0)
 
@@ -181,7 +188,7 @@ def test_prefers_structured_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     assert reply.sheet.title == "Folha"
     # As aspas do esquema quebrariam no claude.cmd do npm.
     script = ClaudeCodeModel(r"C:\npm\claude.CMD", ModelSettings())
-    assert "--json-schema" not in script._command
+    assert "--json-schema" not in script._text._command
 
 
 def test_cancel_reaches_the_running_call(monkeypatch: pytest.MonkeyPatch) -> None:
