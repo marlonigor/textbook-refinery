@@ -209,6 +209,8 @@ class AuditDocument(BaseModel):
     activities: tuple[AuditedActivity, ...] = Field(alias="atividades")
     icon_groups: tuple[IconGroup, ...] = Field(default=(), alias="grupos_icones")
     page_resources: tuple[PageResource, ...] = Field(default=(), alias="recursos_pagina")
+    # Vazio quando a detecção parece boa; senão, a frase que a pessoa vê.
+    detection_warning: str = Field(default="", alias="aviso_deteccao")
 
     @model_validator(mode="before")
     @classmethod

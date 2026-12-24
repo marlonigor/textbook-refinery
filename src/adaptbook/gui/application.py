@@ -41,9 +41,7 @@ class AdaptbookDesktopApplication:
         self._step_labels: list[ttk.Label] = []
         self._steps_visible = False
         self._adaptation: AdaptationPanel | None = None
-        self.flow = AutomaticFlow(
-            self, dependencies.automatic, dependencies.opener, self._cancel_event
-        )
+        self.flow = AutomaticFlow(self, dependencies, self._cancel_event)
         apply_theme(root)
         self._build_layout()
 

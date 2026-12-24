@@ -48,14 +48,26 @@ def _open_by_instruction(
     # Num livro com títulos ("Exercise 3"), a instrução em negrito já está dentro de
     # uma atividade e a partiria em duas. Só vale quando ela é o padrão do livro.
     found = instruction_pages(pages, vocabulary)
-    running = _running_titles(found)
-    instructions = [tuple(m for m in p.markers if _key(m, p) not in running) for p in found]
+    instructions = [page.markers for page in drop_running_titles(found)]
     titled = sum(m.kind is MarkerType.ACTIVITY for page in pages for m in page.markers)
     if sum(map(len, instructions)) <= titled:
         return pages
     return tuple(
         dataclasses.replace(page, markers=page.markers + extra)
         for page, extra in zip(pages, instructions, strict=True)
+    )
+
+
+def drop_running_titles(pages: tuple[MappedPage, ...]) -> tuple[MappedPage, ...]:
+    """Tira marcações que se repetem na margem de várias páginas.
+
+    Exemplo: ``drop_running_titles(pages)[0].markers``.
+    """
+
+    running = _running_titles(pages)
+    return tuple(
+        dataclasses.replace(p, markers=tuple(m for m in p.markers if _key(m, p) not in running))
+        for p in pages
     )
 
 

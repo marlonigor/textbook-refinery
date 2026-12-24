@@ -11,3 +11,4 @@ Cada ADR registra uma decisão aceita e o motivo. A numeração acompanha a orde
 | [0014](0014-auditoria-local-sem-modelo.md) | Auditoria de dependências local, sem modelo | Aceito |
 | [0015](0015-adaptacao-com-modelo.md) | Adaptação das atividades com modelo | Aceito |
 | [0016](0016-fluxo-automatico-pela-assinatura.md) | Fluxo automático pela assinatura do Claude | Aceito |
+| [0017](0017-deteccao-que-aprende-com-o-livro.md) | Detecção que aprende com cada livro | Aceito |

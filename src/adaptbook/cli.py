@@ -91,13 +91,15 @@ def audit(
 
 
 def _audit_summary(output_path: Path) -> str:
-    summary = AuditDocument.model_validate_json(output_path.read_text(encoding="utf-8")).summary()
-    return (
+    document = AuditDocument.model_validate_json(output_path.read_text(encoding="utf-8"))
+    summary = document.summary()
+    text = (
         f"{summary['atividades']} atividades: {summary['dependentes']} dependentes, "
         f"{summary['revisar']} para revisar, {summary['resolviveis']} resolvíveis. "
         f"{summary['sem_transcricao']} de áudio ou vídeo sem transcrição. "
         f"{summary['recursos_pagina']} páginas com mídia fora de atividade (aba Recursos)."
     )
+    return f"{text}\n{document.detection_warning}".strip()
 
 
 def _report_audit_progress(current_page: int, total_pages: int) -> None:

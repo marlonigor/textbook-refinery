@@ -40,7 +40,7 @@ def test_rejects_unknown_configuration_key() -> None:
     ("section", "field", "value"),
     [
         ("livro", "nivel", "A3"),
-        ("livro", "idioma_alvo", "ru"),
+        ("livro", "idioma_alvo", "russo"),
         ("livro", "paginas_gabarito", [0]),
         ("modelo", "esforco", "turbo"),
         ("modelo", "provedor", "outro"),

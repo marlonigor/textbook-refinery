@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from adaptbook.adaptation.automatic import AutomaticAdaptation
-from adaptbook.adaptation.model_port import AdaptationModel, ModelUnavailableError
+from adaptbook.adaptation.model_port import AdaptationModel, ModelUnavailableError, TextModel
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.configuration import ModelSettings
 from adaptbook.gui.adapters import ThreadBackgroundRunner
@@ -18,10 +18,12 @@ from adaptbook.gui.ports import (
     AutomaticWork,
     BackgroundRunner,
     BackgroundWork,
+    BookLearning,
     DesktopApplicationDependencies,
     PageMapCreator,
     RecentBookStore,
 )
+from adaptbook.page_map.book_reading import BookLearner
 from adaptbook.page_map.generation import (
     CancellationCheck,
     PageMapCancelledError,
@@ -392,6 +394,7 @@ def _application(  # noqa: PLR0913
     adaptation: AdaptationDependencies | None = None,
     automatic: AutomaticWork | None = None,
     recent_books: RecentBookStore | None = None,
+    learner: BookLearning | None = None,
 ) -> AdaptbookDesktopApplication:
     dependencies = DesktopApplicationDependencies(
         initializer=BookWorkspaceInitializer(clock=_fixed_clock),
@@ -404,6 +407,7 @@ def _application(  # noqa: PLR0913
         audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
         automatic=automatic or AutomaticAdaptation(_no_claude_code, lambda _cancel: False),
+        learner=learner or BookLearner(_no_claude_text),
         recent_books=recent_books or FakeRecentBooks(),
         adaptation=adaptation,
     )
@@ -411,6 +415,10 @@ def _application(  # noqa: PLR0913
 
 
 def _no_claude_code(_settings: ModelSettings) -> AdaptationModel:
+    raise ModelUnavailableError("Não achei o Claude Code neste computador.")
+
+
+def _no_claude_text(_settings: ModelSettings) -> TextModel:
     raise ModelUnavailableError("Não achei o Claude Code neste computador.")
 
 

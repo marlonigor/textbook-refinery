@@ -6,8 +6,6 @@ from pathlib import Path
 
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
-from adaptbook.page_map.book_markers import finish_markers
-from adaptbook.page_map.classification import classify_page
 from adaptbook.page_map.extraction import (
     ExtractedPdfPage,
     OcrTextReader,
@@ -16,7 +14,7 @@ from adaptbook.page_map.extraction import (
     TesseractOcrTextReader,
 )
 from adaptbook.page_map.models import MappedPage, PageMapDocument, PositionedWord, TextOrigin
-from adaptbook.vocabulary import Vocabulary
+from adaptbook.page_map.profile import mark_pages, read_profile
 from adaptbook.workspace import BookWorkspace
 
 PageMapProgressReporter = Callable[[int, int], None]
@@ -57,17 +55,16 @@ class PageMapGenerator:
 
         source_pdf = workspace.source_pdf_path
         vocabulary = read_configuration(workspace.configuration_path).book.vocabulary()
-        mapped_pages = tuple(self._map_pages(source_pdf, vocabulary, progress, cancel_requested))
-        mapped_pages = finish_markers(mapped_pages, vocabulary)
+        mapped_pages = tuple(self._map_pages(source_pdf, progress, cancel_requested))
+        mapped_pages = mark_pages(mapped_pages, vocabulary, read_profile(workspace.root))
         document = PageMapDocument(source_pdf.name, mapped_pages)
         output_path = workspace.root / "02_mapa" / "mapa_paginas.json"
-        _write_document(output_path, document)
+        write_page_map(output_path, document)
         return output_path
 
     def _map_pages(
         self,
         source_pdf: Path,
-        vocabulary: Vocabulary,
         progress: PageMapProgressReporter | None,
         cancel_requested: CancellationCheck | None,
     ) -> Iterator[MappedPage]:
@@ -75,7 +72,7 @@ class PageMapGenerator:
         _report_progress(progress, 0, total_pages)
         for page in self._text_reader.iter_pages(source_pdf):
             _raise_if_cancelled(cancel_requested, page.number)
-            yield _mapped_page(page, source_pdf, self._ocr_reader, vocabulary)
+            yield _mapped_page(page, source_pdf, self._ocr_reader)
             _report_progress(progress, page.number, total_pages)
 
 
@@ -90,11 +87,9 @@ def _mapped_page(
     page: ExtractedPdfPage,
     source_pdf: Path,
     ocr_reader: OcrTextReader,
-    vocabulary: Vocabulary,
 ) -> MappedPage:
     words, origin = _page_words(page, source_pdf, ocr_reader)
-    markers = classify_page(words, vocabulary)
-    return MappedPage(page.number, page.width, page.height, origin, words, markers, page.images)
+    return MappedPage(page.number, page.width, page.height, origin, words, (), page.images)
 
 
 def _page_words(
@@ -110,7 +105,12 @@ def _report_progress(progress: PageMapProgressReporter | None, current: int, tot
         progress(current, total)
 
 
-def _write_document(output_path: Path, document: PageMapDocument) -> None:
+def write_page_map(output_path: Path, document: PageMapDocument) -> None:
+    """Grava o mapa de uma vez.
+
+    Exemplo: ``write_page_map(workspace.root / "02_mapa" / "mapa_paginas.json", document)``.
+    """
+
     contents = (
         json.dumps(document.as_mapping(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     )

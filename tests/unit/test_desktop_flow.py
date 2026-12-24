@@ -1,5 +1,6 @@
 """Fluxo automático na janela: um clique do PDF às folhas."""
 
+import json
 import os
 import time
 import tkinter as tk
@@ -25,13 +26,16 @@ from adaptbook.adaptation.model_port import (
     LOGIN_REQUIRED,
     USAGE_LIMIT,
     AdaptationModel,
+    ModelCancelledError,
     ModelReply,
     ModelUnavailableError,
+    TextModel,
 )
 from adaptbook.adaptation.planning import plan_adaptation
 from adaptbook.adaptation.request import AdaptationRequest
 from adaptbook.adaptation.subscription import response_path
 from adaptbook.configuration import ModelSettings
+from adaptbook.page_map.book_reading import BookLearner
 from adaptbook.page_map.generation import (
     CancellationCheck,
     PageMapGenerator,
@@ -49,6 +53,20 @@ class _LimitedModel(_FakeModel):
         if len(self.calls) >= self.allowed:
             raise ModelUnavailableError(f"{USAGE_LIMIT} (volta às 15h)")
         return super().adapt(request, feedback)
+
+
+class _BookReader:
+    """Lê a amostra e diz que nenhuma linha abre atividade."""
+
+    def __init__(self, reply: str | None = None) -> None:
+        self.calls = 0
+        self._reply = reply
+
+    def ask(self, system_prompt: str, message: str) -> str:
+        self.calls += 1
+        numbers = [int(part.split('"')[1]) for part in message.split("<livro pagina=")[1:]]
+        pages = [{"pagina": number, "aberturas": []} for number in numbers]
+        return self._reply or json.dumps({"idioma_ensinado": "en", "nivel": "B2", "paginas": pages})
 
 
 class _CountingMapper(PageMapGenerator):
@@ -73,6 +91,7 @@ class _Setup:
 
     def __init__(self, root: tk.Tk, tmp_path: Path, model: _FakeModel | None) -> None:
         self.model = model
+        self.reader: _BookReader | None = None
         self.logged_in = True
         self.login_works = True
         self.logins = 0
@@ -92,6 +111,7 @@ class _Setup:
             runner=self.runner,
             folder_selector=FakeFolderSelector(tmp_path),
             automatic=AutomaticAdaptation(self._connect, self._login),
+            learner=BookLearner(self._connect_reader),
             recent_books=self.recent,
         )
 
@@ -106,6 +126,11 @@ class _Setup:
         if self.model is None:
             raise ModelUnavailableError("Não achei o Claude Code neste computador.")
         return self.model
+
+    def _connect_reader(self, _settings: ModelSettings) -> TextModel:
+        if self.reader is None:
+            raise ModelUnavailableError("Não achei o Claude Code neste computador.")
+        return self.reader
 
     def answer_all(self) -> None:
         workspace = BookWorkspaceLoader().load(self.folder)
@@ -346,3 +371,55 @@ def test_cancelled_login_keeps_the_book(root: tk.Tk, tmp_path: Path) -> None:
     setup.app.flow.start()
 
     assert setup.logins == 2
+
+
+def test_learns_the_book_once_before_the_audit(root: tk.Tk, tmp_path: Path) -> None:
+    """O Claude lê a amostra uma vez; continuar o livro não gasta outra leitura."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    setup.reader = _BookReader()
+
+    setup.app.adapt_book()
+    setup.app.flow.start()
+
+    assert setup.reader.calls == 1
+    assert (setup.folder / "02_mapa" / "perfil_livro.json").is_file()
+    book = yaml.safe_load((setup.folder / "config.yaml").read_text(encoding="utf-8"))["livro"]
+    assert (book["idioma_alvo"], book["nivel"]) == ("en", "B2")
+
+
+def test_bad_reading_does_not_stop_the_book(root: tk.Tk, tmp_path: Path) -> None:
+    """Se o Claude responder errado, valem as regras comuns e o livro termina."""
+
+    model = _FakeModel()
+    setup = _Setup(root, tmp_path, model)
+    setup.reader = _BookReader("não consigo")
+
+    setup.app.adapt_book()
+
+    assert setup.reader.calls == 2
+    assert len(model.calls) == _DEPENDENT
+    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert setup.notifier.messages == []
+
+
+class _CancelledReader(_BookReader):
+    def ask(self, system_prompt: str, message: str) -> str:
+        self.calls += 1
+        raise ModelCancelledError("Cancelado pela pessoa.")
+
+
+def test_cancelled_reading_stops_and_can_resume(root: tk.Tk, tmp_path: Path) -> None:
+    """Cancelar a leitura do livro para ali; continuar lê de novo."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    setup.reader = _CancelledReader()
+
+    setup.app.adapt_book()
+
+    assert "Leitura do livro cancelada" in setup.app.status_message
+    assert not setup.app.is_busy
+    assert not (setup.folder / "03_auditoria" / "auditoria.json").exists()
+    setup.reader = _BookReader()
+    setup.app.flow.start()
+    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."

@@ -14,6 +14,7 @@ import pypdfium2 as pdfium
 
 from adaptbook.errors import PageMapExtractionError as PageMapExtractionError
 from adaptbook.page_map.models import PageBox, PageImage, PositionedWord
+from adaptbook.page_map.spaced_letters import join_spaced_letters
 
 _OCR_LANGUAGES = "deu+eng+fra+ita+por+spa"
 # 300 DPI é a resolução indicada pelo Tesseract; 72 pontos PDF equivalem a uma polegada.
@@ -158,9 +159,9 @@ def render_scale(width_points: float, height_points: float) -> float:
 def _pdf_page(page: object, number: int) -> ExtractedPdfPage:
     page_width = _page_dimension(page, "width")
     page_height = _page_dimension(page, "height")
-    raw_words = _page_words(page)
+    words = join_spaced_letters(_pdf_words(_page_words(page)))
     images = _page_images(page, page_width, page_height)
-    return ExtractedPdfPage(number, page_width, page_height, _pdf_words(raw_words), images)
+    return ExtractedPdfPage(number, page_width, page_height, words, images)
 
 
 def _page_images(page: object, width: float, height: float) -> tuple[PageImage, ...]:

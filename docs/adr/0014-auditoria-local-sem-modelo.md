@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceito em 12/12/2026.
+Aceito em 12/12/2026. Complementado pelo [ADR-0017](0017-deteccao-que-aprende-com-o-livro.md): no fluxo automático, o Claude lê uma amostra do livro antes da auditoria.
 
 ## Contexto
 

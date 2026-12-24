@@ -10,13 +10,19 @@ from pathlib import Path
 from typing import Protocol
 
 from adaptbook.adaptation.automatic import AutomaticResult
+from adaptbook.adaptation.model_port import ModelCallError, ModelCancelledError
 from adaptbook.adaptation.runner import CancellationCheck, Outcome
 from adaptbook.adaptation.subscription import new_answers
 from adaptbook.adaptation.texts import empty_plan_reason
 from adaptbook.audit.generation import review_changed
 from adaptbook.gui.adaptation_panel import AdaptationHost, adaptation_preview_path
 from adaptbook.gui.artifacts import audit_path, page_map_path
-from adaptbook.gui.ports import AutomaticWork, LongStep, WorkspaceOpener
+from adaptbook.gui.ports import (
+    AutomaticWork,
+    BookLearning,
+    DesktopApplicationDependencies,
+    LongStep,
+)
 from adaptbook.page_map.generation import PageMapProgressReporter
 from adaptbook.page_map.reading import PageMapReadError
 from adaptbook.workspace import BookWorkspace
@@ -28,7 +34,7 @@ _RETRY_SECONDS = 30 * 60
 class FlowHost(AdaptationHost, Protocol):
     """O que o fluxo usa da janela, além do que o painel de adaptações já usa.
 
-    Exemplo: ``AutomaticFlow(host, work, opener, cancel_event)``.
+    Exemplo: ``AutomaticFlow(host, dependencies, cancel_event)``.
     """
 
     def generate_page_map(self) -> None:
@@ -63,6 +69,23 @@ class _AutomaticCreator:
         return adaptation_preview_path(workspace)
 
 
+class _LearningCreator:
+    """Aprende o formato do livro com a assinatura de ``PageMapCreator``."""
+
+    def __init__(self, learner: BookLearning) -> None:
+        self._learner = learner
+
+    def generate(
+        self,
+        workspace: BookWorkspace,
+        progress: PageMapProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> Path:
+        """Lê a amostra e devolve o caminho do perfil."""
+
+        return self._learner.learn(workspace, cancel_requested)
+
+
 class _LoginCreator:
     """Espera o login do Claude com a assinatura de ``PageMapCreator``."""
 
@@ -85,23 +108,24 @@ class _LoginCreator:
 class AutomaticFlow:
     """Encadeia mapa, auditoria e folhas sem pedir nada no meio.
 
-    Exemplo: ``AutomaticFlow(host, work, opener, cancel_event).start()``.
+    Exemplo: ``AutomaticFlow(host, dependencies, cancel_event).start()``.
     """
 
     def __init__(
         self,
         host: FlowHost,
-        work: AutomaticWork,
-        opener: WorkspaceOpener,
+        dependencies: DesktopApplicationDependencies,
         cancel_event: threading.Event,
     ) -> None:
         self._host = host
-        self._work = work
-        self._opener = opener
+        self._work = dependencies.automatic
+        self._learner = dependencies.learner
+        self._opener = dependencies.opener
         self._cancel_event = cancel_event
         self._active = False
         self._audit_again = False
         self._map_again = False
+        self._learned = False
         self._login_offered = False
         self._retry_at: float | None = None
         self._seen: dict[str, int] = {}
@@ -123,6 +147,7 @@ class AutomaticFlow:
         self._cancel_event.clear()
         self._retry_at = None
         self._map_again = False
+        self._learned = False
         try:
             self._audit_again = review_changed(workspace)
         except (OSError, ValueError) as error:
@@ -137,19 +162,55 @@ class AutomaticFlow:
         Exemplo: ``flow.advance()``.
         """
 
-        workspace = self._host.book_workspace
         # O cancelamento pode chegar quando a etapa anterior já tinha terminado.
         self._active = self._active and not self._cancel_event.is_set()
-        if not self._active or workspace is None:
-            return
+        workspace = self._host.book_workspace
+        if self._active and workspace is not None:
+            self._next_step(workspace)
+
+    def _next_step(self, workspace: BookWorkspace) -> None:
         if not page_map_path(workspace).is_file():
             self._host.generate_page_map()
+        elif not self._learned and self._learner.needed(workspace):
+            self._learn(workspace)
         elif self._audit_again or _audit_is_old(workspace):
             self._audit_again = False
             self._host.audit_activities()
         else:
             self._active = False
             self._launch(workspace, only_import=False)
+
+    def _learn(self, workspace: BookWorkspace) -> None:
+        self._learned = True
+        self._host.start_long_step(
+            LongStep(
+                _LearningCreator(self._learner),
+                "Etapa 2 de 5: entendendo o formato do livro.",
+                "O Claude está lendo uma amostra para ver como este livro marca as atividades.",
+                lambda _done, _total: None,
+                lambda _profile: self._after_learning("Entendi o formato do livro."),
+                self._learning_failed,
+            ),
+            workspace,
+        )
+
+    def _learning_failed(self, error: Exception) -> None:
+        if self.recover(error):
+            return
+        if isinstance(error, ModelCancelledError):
+            status = "Leitura do livro cancelada. Continuar livro retoma daqui."
+            self._host.end_long_step("Etapa 2 de 5 concluída: Mapa.", status)
+            return
+        if isinstance(error, ModelCallError):
+            # Sem o Claude, valem as regras comuns, e a auditoria avisa se ficarem fracas.
+            self._active = True
+            self._after_learning("Segui com as regras comuns de detecção.")
+            return
+        self._host.report_error("Não consegui ajustar a detecção ao livro.", error)
+
+    def _after_learning(self, status: str) -> None:
+        self._host.end_long_step("Etapa 2 de 5 concluída: Mapa.", status)
+        self.advance()
 
     def recover(self, error: Exception) -> bool:
         """Refaz sozinho um mapa de versão antiga; outro erro encerra o fluxo.
@@ -158,7 +219,7 @@ class AutomaticFlow:
         """
 
         if self._active and isinstance(error, PageMapReadError) and not self._map_again:
-            self._map_again = True
+            self._map_again, self._learned = True, False
             self._audit_again = True
             self._host.generate_page_map()
             return True
@@ -295,8 +356,7 @@ def result_message(result: AutomaticResult) -> str:
         )
     if count:
         parts.append(f"{count} atividades em dúvida ficaram marcadas na planilha da auditoria.")
-    if result.warning:
-        parts.append(result.warning)
+    parts += [result.plan.detection_warning, result.warning]
     return " ".join(part for part in parts if part)
 
 

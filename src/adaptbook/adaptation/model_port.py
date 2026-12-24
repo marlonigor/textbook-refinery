@@ -82,6 +82,17 @@ class ModelReply:
     usage: ModelUsage
 
 
+class TextModel(Protocol):
+    """Responde a uma pergunta em texto, sem ferramentas.
+
+    Exemplo: ``model.ask("Responda em JSON.", "<livro>...</livro>")``.
+    """
+
+    def ask(self, system_prompt: str, message: str) -> str:
+        """Devolve o texto da resposta ou levanta ``ModelCallError``."""
+        ...
+
+
 class AdaptationModel(Protocol):
     """Escreve a folha adaptada de uma atividade.
 

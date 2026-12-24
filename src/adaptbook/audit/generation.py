@@ -14,6 +14,7 @@ from adaptbook.audit.models import (
     IconGroup,
     PageResource,
 )
+from adaptbook.audit.quality import detection_warning
 from adaptbook.audit.review import (
     REVIEW_SHEET,
     ReviewDocument,
@@ -27,6 +28,7 @@ from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index,
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
 from adaptbook.page_map.models import MappedPage
+from adaptbook.page_map.profile import read_profile
 from adaptbook.page_map.reading import load_page_map
 from adaptbook.vocabulary import Vocabulary
 from adaptbook.workspace import BookWorkspace
@@ -63,6 +65,8 @@ class AuditGenerator:
         context = _context(workspace, page_map.pages, review)
         activities, resources = _audit_pages(page_map.pages, context, progress, cancel_requested)
         document = _document(page_map.source_file_name, activities, resources, context.groups)
+        warning = detection_warning(page_map.pages, len(activities), read_profile(workspace.root))
+        document = document.model_copy(update={"detection_warning": warning})
         output_path = _write(folder, document)
         export_sheet(document, review, folder / REVIEW_SHEET)
         return output_path

@@ -191,7 +191,7 @@ def parse_sheet(text: str, source: str, usage: ModelUsage) -> AdaptedSheet:
     """
 
     try:
-        contents = json.loads(_strip_fences(text))
+        contents = json.loads(strip_fences(text))
     except ValueError as error:
         message = f"Resposta fora do contrato em {source}: não é JSON válido: {error}"
         raise ModelResponseError(message, usage) from error
@@ -227,7 +227,12 @@ def _plain_names(contents: object) -> object:
     return contents
 
 
-def _strip_fences(text: str) -> str:
+def strip_fences(text: str) -> str:
+    """Tira o bloco de código em volta do JSON, quando houver.
+
+    Exemplo: ``strip_fences(resposta)``.
+    """
+
     # Sessões de chat costumam embrulhar o JSON em ```json ... ```.
     stripped = text.strip()
     if stripped.startswith("```"):

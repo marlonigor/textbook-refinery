@@ -169,6 +169,6 @@ def write_configuration(path: Path, configuration: AdaptbookConfiguration) -> No
     """
 
     contents = yaml.safe_dump(
-        configuration.model_dump(by_alias=True), allow_unicode=True, sort_keys=False
+        configuration.model_dump(mode="json", by_alias=True), allow_unicode=True, sort_keys=False
     )
     write_text_atomically(path, contents)

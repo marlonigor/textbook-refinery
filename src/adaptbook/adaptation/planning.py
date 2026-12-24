@@ -15,7 +15,7 @@ from adaptbook.adaptation.request import (
     build_request,
     transcript_labels,
 )
-from adaptbook.adaptation.selection import select_activities
+from adaptbook.adaptation.selection import Selection, select_activities
 from adaptbook.adaptation.storage import read_all_records, read_record
 from adaptbook.adaptation.validation import figure_warning
 from adaptbook.audit.generation import AUDIT_FILE, AUDIT_FOLDER
@@ -56,6 +56,7 @@ class AdaptationPlan:
     configuration: AdaptbookConfiguration
     workspace_root: Path
     kept: tuple[str, ...] = ()
+    detection_warning: str = ""
 
     def sources(self) -> dict[TextSource, int]:
         """Quantas atividades caem em cada origem de texto-base.
@@ -73,8 +74,7 @@ def plan_adaptation(workspace: BookWorkspace, redo_only: bool = False) -> Adapta
     """
 
     configuration = read_configuration(workspace.configuration_path)
-    review = read_review(workspace.root / AUDIT_FOLDER)
-    selection = select_activities(_read_audit(workspace.root), review)
+    selection, warning = _read_selection(workspace.root)
     planned, done = _split(selection.to_adapt, _context(workspace, configuration), redo_only)
     return AdaptationPlan(
         activities=tuple(planned),
@@ -85,6 +85,7 @@ def plan_adaptation(workspace: BookWorkspace, redo_only: bool = False) -> Adapta
         configuration=configuration,
         workspace_root=workspace.root,
         kept=selection.kept,
+        detection_warning=warning,
     )
 
 
@@ -95,6 +96,12 @@ def book_spending(workspace_root: Path) -> float:
     """
 
     return sum(record.cost_usd for record in read_all_records(workspace_root))
+
+
+def _read_selection(workspace_root: Path) -> tuple[Selection, str]:
+    audit = _read_audit(workspace_root)
+    selected = select_activities(audit, read_review(workspace_root / AUDIT_FOLDER))
+    return selected, audit.detection_warning
 
 
 def _read_audit(workspace_root: Path) -> AuditDocument:
