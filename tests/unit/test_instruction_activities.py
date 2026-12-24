@@ -15,7 +15,7 @@ from adaptbook.audit.models import AuditStatus, DependencyKind
 from adaptbook.audit.segmentation import segment_page
 from adaptbook.page_map.book_markers import finish_markers
 from adaptbook.page_map.classification import classify_page
-from adaptbook.page_map.extraction import PdfPlumberTextReader
+from adaptbook.page_map.extraction import PdfPlumberTextReader, _is_bold
 from adaptbook.page_map.models import MappedPage, PositionedWord, TextOrigin
 from adaptbook.page_map.reading import _word
 from adaptbook.vocabulary import DEFAULT_VOCABULARY
@@ -64,6 +64,20 @@ def test_emphasized_command_opens_an_activity() -> None:
     )
 
     assert _labels(page) == [["Observa los videos 1.1.1", "Contesta las siguientes preguntas"]]
+
+
+def test_punctuation_glued_to_the_command_is_ignored() -> None:
+    """p54: o livro imprime ".Observa el ppt", com o ponto colado."""
+
+    assert _labels(_page(54, _line(200, ".Observa el ppt 1.2.10"))) == [["Observa el ppt 1.2.10"]]
+
+
+def test_short_emphasis_borrows_the_line_for_the_label() -> None:
+    """p84: só "Put these" está em negrito; o rótulo traz o resto da linha."""
+
+    page = _page(84, _line(200, "Put these", "sentences in the plural."))
+
+    assert _labels(page) == [["Put these sentences in the plural"]]
 
 
 @pytest.mark.parametrize(
@@ -155,6 +169,16 @@ def test_command_solved_on_the_page_stays_resolvable() -> None:
     page = finish_markers((_page(95, _line(200, "Contesta en español")),), DEFAULT_VOCABULARY)[0]
 
     assert detect(segment_page(page)[0], ()).status is AuditStatus.RESOLVABLE
+
+
+@pytest.mark.parametrize(
+    ("font", "bold"),
+    [("YICDEV+Arial-Black", True), ("Frutiger-Bd", True), ("YICDEV+ArialMT", False)],
+)
+def test_font_names_that_mean_bold(font: str, bold: bool) -> None:
+    """O Yo puedo usa Arial-Black nas instruções e ArialMT no texto."""
+
+    assert _is_bold({"chars": [{"fontname": font}]}) is bold
 
 
 def test_reads_bold_from_the_font_name(tmp_path: Path) -> None:

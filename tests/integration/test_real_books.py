@@ -4,6 +4,7 @@ Os PDFs não entram no repositório (direito autoral e tamanho). Para rodar:
 
     $env:ADAPTBOOK_LIVRO_ESPANHOL = "C:\\Users\\voce\\Downloads\\voy-en-camino.pdf"
     $env:ADAPTBOOK_LIVRO_FRANCES = "C:\\Users\\voce\\Downloads\\livro-frances.pdf"
+    $env:ADAPTBOOK_LIVRO_YO_PUEDO = "C:\\Users\\voce\\Downloads\\yo-puedo.pdf"
     .\\.venv\\Scripts\\python.exe -m pytest tests/integration/test_real_books.py
 
 Sem a variável, o teste daquele livro é pulado. Nenhum teste daqui chama o
@@ -21,6 +22,7 @@ from typer.testing import CliRunner
 from adaptbook.cli import app
 
 _SPANISH_BOOK = os.environ.get("ADAPTBOOK_LIVRO_ESPANHOL", "")
+_UNTITLED_BOOK = os.environ.get("ADAPTBOOK_LIVRO_YO_PUEDO", "")
 _FRENCH_BOOK = os.environ.get("ADAPTBOOK_LIVRO_FRANCES", "")
 
 
@@ -50,6 +52,19 @@ def test_voy_en_camino_keeps_known_counts(tmp_path: Path) -> None:
     assert audit["resumo"]["atividades"] == 134
     assert nobel == []
     assert page_map["resumo"]["unidades"] == 7
+
+
+@pytest.mark.skipif(not _UNTITLED_BOOK, reason="defina ADAPTBOOK_LIVRO_YO_PUEDO com o PDF")
+def test_yo_puedo_opens_activities_by_instruction(tmp_path: Path) -> None:
+    """Yo puedo: sem títulos, as instruções em negrito dão 47 atividades, 40 dependentes."""
+
+    workspace = _audited(Path(_UNTITLED_BOOK), tmp_path, ["es"])
+
+    audit = json.loads((workspace / "03_auditoria" / "auditoria.json").read_text("utf-8"))
+    slides = [a["rotulo"] for a in audit["atividades"] if a["pagina"] in (54, 59)]
+    assert len(slides) == 2
+    assert audit["resumo"]["atividades"] == 47
+    assert audit["resumo"]["dependentes"] == 40
 
 
 @pytest.mark.skipif(not _FRENCH_BOOK, reason="defina ADAPTBOOK_LIVRO_FRANCES com o PDF")

@@ -24,6 +24,10 @@ _LARGER_THAN_BODY = 1.15
 # Uma palavra em destaque é exemplo ou item de tabela ("escribe"), não instrução.
 _MIN_EMPHASIZED_WORDS = 2
 _MAX_LABEL_WORDS = 8
+# "Put these" em negrito e o resto normal: o destaque sozinho não serve de rótulo.
+_MIN_LABEL_WORDS = 3
+# Pontuação colada ao comando, como em ".Observa el ppt" ou "¡Escucha!".
+_LEADING_PUNCTUATION = re.compile(r"^[^\w]+")
 _REFERENCE_PAGES = frozenset({MarkerType.TRANSCRIPT, MarkerType.ANSWER_KEY})
 
 
@@ -64,7 +68,7 @@ def _page_markers(
         if len(emphasized) >= _MIN_EMPHASIZED_WORDS and _is_command(line, pattern):
             # A caixa fica no começo da linha, para não cair na coluna vizinha.
             box = enclosing_box(emphasized[:1])
-            found.append(PageMarker(MarkerType.ACTIVITY, _label(emphasized), box))
+            found.append(PageMarker(MarkerType.ACTIVITY, _label(line, emphasized), box))
     return tuple(found)
 
 
@@ -79,10 +83,11 @@ def _leading_emphasis(
 
 def _is_command(line: tuple[PositionedWord, ...], pattern: re.Pattern[str]) -> bool:
     # Minúscula no começo da linha é continuação: "...lee el texto y / contesta en español".
-    opening = line[0].text.lstrip("¡¿\"'(«")
-    text = " ".join(normalize_term(word.text) for word in line)
-    return opening[:1].isupper() and pattern.match(text) is not None
+    text = _LEADING_PUNCTUATION.sub("", " ".join(word.text for word in line))
+    return text[:1].isupper() and pattern.match(normalize_term(text)) is not None
 
 
-def _label(words: tuple[PositionedWord, ...]) -> str:
-    return " ".join(word.text for word in words[:_MAX_LABEL_WORDS]).rstrip(" .,;:")
+def _label(line: tuple[PositionedWord, ...], emphasized: tuple[PositionedWord, ...]) -> str:
+    words = emphasized if len(emphasized) >= _MIN_LABEL_WORDS else line
+    text = " ".join(word.text for word in words[:_MAX_LABEL_WORDS])
+    return _LEADING_PUNCTUATION.sub("", text).rstrip(" .,;:")
