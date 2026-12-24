@@ -7,12 +7,13 @@ from typing import Protocol
 
 from adaptbook.adaptation.planning import AdaptationPlan
 from adaptbook.adaptation.preview import PREVIEW_FILE
-from adaptbook.adaptation.review import apply_review, refresh_review_files
+from adaptbook.adaptation.review import ReviewCounts, apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_sheet_path
 from adaptbook.adaptation.runner import CancellationCheck, Outcome, RunSummary
 from adaptbook.adaptation.storage import ADAPTATION_FOLDER
 from adaptbook.adaptation.subscription import answered_plan, export_requests
 from adaptbook.adaptation.texts import empty_plan_reason, plan_lines, summary_line
+from adaptbook.gui.book_step import FinalBookStep
 from adaptbook.gui.ports import AdaptationDependencies, LongStep, WorkspaceOpener
 from adaptbook.page_map.generation import PageMapProgressReporter
 from adaptbook.providers.credentials import CredentialError
@@ -20,6 +21,7 @@ from adaptbook.workspace import BookWorkspace
 
 _STEP = "Etapa 4 de 5"
 _REVIEW_ROW = 2
+_ButtonSpec = tuple[str, Callable[[], object], str, int]
 _SEND_STATUS = "O modelo está adaptando. Você pode cancelar; o que ficou pronto fica salvo."
 _IMPORT_STATUS = "Conferindo as folhas da sessão do Claude com o validador."
 _EXPORTED = (
@@ -104,7 +106,7 @@ class _RoundCreator:
 class AdaptationPanel:
     """Botões e fluxo da etapa 4, ligados à janela principal.
 
-    Exemplo: ``AdaptationPanel(host, dependencies, opener, frame)``.
+    Exemplo: ``AdaptationPanel(host, dependencies, opener, frame, book)``.
     """
 
     def __init__(
@@ -113,10 +115,12 @@ class AdaptationPanel:
         dependencies: AdaptationDependencies,
         opener: WorkspaceOpener,
         parent: ttk.Frame,
+        book: FinalBookStep,
     ) -> None:
         self._host = host
         self._dependencies = dependencies
         self._opener = opener
+        self.book = book
         self._frame = ttk.Frame(parent, style="Surface.TFrame")
         self._buttons = _build_buttons(self._frame, self)
         self.show_details(False)
@@ -334,11 +338,17 @@ class AdaptationPanel:
         except Exception as error:
             self._host.report_error("Não foi possível importar a revisão.", error)
             return
+        self._show_review(counts)
+
+    def _show_review(self, counts: ReviewCounts) -> None:
         status = (
             f"Revisão importada. Atualizadas: {counts.changed}. Aprovadas: {counts.approved}. "
             f"Para refazer: {counts.redo}."
         )
         self._host.end_long_step(f"{_STEP}: revisão importada.", status)
+        # Com folha a refazer, o livro sairia incompleto: a próxima rodada monta.
+        if not counts.redo:
+            self.book.build_if_old(status)
 
 
 def _export_result(plan: AdaptationPlan, folder: Path) -> tuple[str, str]:
@@ -348,21 +358,26 @@ def _export_result(plan: AdaptationPlan, folder: Path) -> tuple[str, str]:
     return f"{_STEP}: pedidos exportados.", status
 
 
-def _build_buttons(frame: ttk.Frame, panel: AdaptationPanel) -> tuple[ttk.Button, ...]:
-    ttk.Label(frame, text="Adaptações", style="Body.TLabel").grid(row=0, sticky="w")
-    specs: tuple[tuple[str, Callable[[], object], str, int], ...] = (
+def _button_specs(panel: AdaptationPanel) -> tuple[_ButtonSpec, ...]:
+    return (
         ("Adaptar atividades", panel.adapt, "Primary", 1),
         ("Refazer marcadas", panel.redo, "Secondary", 1),
         ("Gravar chave", panel.save_key, "Secondary", 1),
+        ("Abrir livro adaptado", panel.book.open_book, "Secondary", 2),
         ("Abrir prévia", panel.open_preview, "Secondary", 2),
         ("Abrir planilha de adaptações", panel.open_sheet, "Secondary", 2),
         ("Importar revisão", panel.import_review, "Secondary", 2),
         ("Exportar pedidos (sem chave)", panel.export_requests, "Secondary", 3),
         ("Importar respostas", panel.import_answers, "Secondary", 3),
+        ("Montar livro", panel.book.build, "Secondary", 3),
     )
+
+
+def _build_buttons(frame: ttk.Frame, panel: AdaptationPanel) -> tuple[ttk.Button, ...]:
+    ttk.Label(frame, text="Adaptações", style="Body.TLabel").grid(row=0, sticky="w")
     buttons: list[ttk.Button] = []
     columns = {1: 0, 2: 0, 3: 0}
-    for text, command, kind, row in specs:
+    for text, command, kind, row in _button_specs(panel):
         button = ttk.Button(frame, text=text, style=f"{kind}.TButton", command=command)
         button.grid(row=row, column=columns[row], sticky="w", padx=(0, 12), pady=(12, 0))
         columns[row] += 1

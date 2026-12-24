@@ -4,6 +4,7 @@ import tkinter as tk
 
 from adaptbook.adaptation.automatic import AutomaticAdaptation
 from adaptbook.audit.generation import AuditGenerator
+from adaptbook.final_book.generation import FinalBookGenerator
 from adaptbook.gui.adapters import (
     ExplorerWorkspaceOpener,
     KeyringKeyStore,
@@ -49,6 +50,7 @@ def _dependencies(root: tk.Tk) -> DesktopApplicationDependencies:
         runner=ThreadBackgroundRunner(root),
         automatic=AutomaticAdaptation(connect_claude_code, login_claude_code),
         learner=BookLearner(connect_claude_text),
+        book_creator=FinalBookGenerator(),
         recent_books=RecentBooks(recent_books_path()),
         adaptation=_adaptation_dependencies(root),
     )

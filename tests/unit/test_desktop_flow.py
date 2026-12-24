@@ -149,8 +149,12 @@ def _edit(path: Path, tab: str, cells: dict[str, Any]) -> None:
     workbook.save(path)
 
 
+def _book(setup: _Setup) -> Path:
+    return setup.folder / "05_livro" / "livro-adaptado.pdf"
+
+
 def test_one_click_goes_from_pdf_to_sheets(root: tk.Tk, tmp_path: Path) -> None:
-    """Escolher o PDF basta: mapa, auditoria, folhas e a prévia aberta no fim."""
+    """Escolher o PDF basta: mapa, auditoria, folhas e o livro adaptado aberto no fim."""
 
     model = _FakeModel()
     setup = _Setup(root, tmp_path, model)
@@ -158,10 +162,10 @@ def test_one_click_goes_from_pdf_to_sheets(root: tk.Tk, tmp_path: Path) -> None:
     setup.app.adapt_book()
 
     assert len(model.calls) == _DEPENDENT
-    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
-    assert f"{_DEPENDENT} folhas prontas" in setup.app.status_message
+    assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
+    assert f"e {_DEPENDENT} atividades adaptadas" in setup.app.status_message
     assert "em dúvida ficaram marcadas" in setup.app.status_message
-    assert setup.opener.opened_paths == [setup.folder / "04_adaptacao" / "previa.html"]
+    assert setup.opener.opened_paths == [_book(setup)]
     assert setup.notifier.messages == []
 
 
@@ -221,7 +225,7 @@ def test_limit_pauses_and_resumes_by_itself(
 
     assert before < _DEPENDENT
     assert len(model.calls) == _DEPENDENT
-    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
 
 
 def test_without_claude_code_imports_answers_alone(root: tk.Tk, tmp_path: Path) -> None:
@@ -240,7 +244,7 @@ def test_without_claude_code_imports_answers_alone(root: tk.Tk, tmp_path: Path) 
 
     assert "Não achei o Claude Code" in waiting
     assert f"{_DEPENDENT} pedidos" in waiting
-    assert f"{_DEPENDENT} folhas prontas" in setup.app.status_message
+    assert f"e {_DEPENDENT} atividades adaptadas" in setup.app.status_message
 
 
 def test_old_answer_does_not_undo_a_redo(root: tk.Tk, tmp_path: Path) -> None:
@@ -358,7 +362,7 @@ def test_missing_login_opens_it_and_goes_on(root: tk.Tk, tmp_path: Path) -> None
 
     assert setup.logins == 1
     assert len(model.calls) == _DEPENDENT
-    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
 
 
 def test_cancelled_login_keeps_the_book(root: tk.Tk, tmp_path: Path) -> None:
@@ -401,7 +405,7 @@ def test_bad_reading_does_not_stop_the_book(root: tk.Tk, tmp_path: Path) -> None
 
     assert setup.reader.calls == 2
     assert len(model.calls) == _DEPENDENT
-    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
     assert setup.notifier.messages == []
 
 
@@ -424,4 +428,57 @@ def test_cancelled_reading_stops_and_can_resume(root: tk.Tk, tmp_path: Path) -> 
     assert not (setup.folder / "03_auditoria" / "auditoria.json").exists()
     setup.reader = _BookReader()
     setup.app.flow.start()
-    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+    assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
+
+
+def test_review_rebuilds_the_book_only_when_something_changed(root: tk.Tk, tmp_path: Path) -> None:
+    """Aprovar uma folha tira a marca de rascunho; continuar sem mudança não remonta."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    setup.app.adapt_book()
+    assert "rascunho" in setup.app.status_message
+    first = _book(setup).stat().st_mtime_ns
+    setup.app.flow.start()
+    assert "já está em dia" in setup.app.status_message
+    assert _book(setup).stat().st_mtime_ns == first
+
+    path = setup.folder / "04_adaptacao" / "revisao_adaptacoes.xlsx"
+    last = load_workbook(path)["Adaptacoes"].max_row
+    _edit(path, "Adaptacoes", {f"K{row}": "aprovar" for row in range(2, last + 1)})
+    setup.app.flow.start()
+
+    assert "rascunho" not in setup.app.status_message
+    assert _book(setup).stat().st_mtime_ns > first
+
+
+def test_locked_book_asks_to_close_the_file(
+    root: tk.Tk, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PDF aberto em outro programa vira pedido claro, e continuar termina o livro."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    replace = Path.replace
+
+    def refuse(path: Path, target: Path) -> Path:
+        if target.suffix == ".pdf":
+            raise PermissionError("em uso")
+        return replace(path, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", refuse)
+        setup.app.adapt_book()
+    assert "Feche o PDF" in setup.notifier.messages[0][1]
+    assert not setup.app.is_busy
+    setup.app.flow.start()
+
+    assert setup.opener.opened_paths == [_book(setup)]
+
+
+def test_reopened_book_shows_the_last_step(root: tk.Tk, tmp_path: Path) -> None:
+    """Livro pronto reabre na etapa 5 quando a janela tem o painel de adaptações."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    setup.app.adapt_book()
+    setup.app.book.open_book()
+
+    assert setup.opener.opened_paths == [_book(setup)] * 2

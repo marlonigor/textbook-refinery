@@ -1,4 +1,4 @@
-"""Fluxo automático da janela: do PDF às folhas prontas para revisar (ADR-0016).
+"""Fluxo automático da janela: do PDF original ao livro adaptado (ADR-0016).
 
 O estado vem dos arquivos do livro, então continuar é sempre começar de onde
 parou: o que já existe e está em dia não roda de novo.
@@ -17,6 +17,7 @@ from adaptbook.adaptation.texts import empty_plan_reason
 from adaptbook.audit.generation import review_changed
 from adaptbook.gui.adaptation_panel import AdaptationHost, adaptation_preview_path
 from adaptbook.gui.artifacts import audit_path, page_map_path
+from adaptbook.gui.book_step import FinalBookStep
 from adaptbook.gui.ports import (
     AutomaticWork,
     BookLearning,
@@ -34,7 +35,7 @@ _RETRY_SECONDS = 30 * 60
 class FlowHost(AdaptationHost, Protocol):
     """O que o fluxo usa da janela, além do que o painel de adaptações já usa.
 
-    Exemplo: ``AutomaticFlow(host, dependencies, cancel_event)``.
+    Exemplo: ``AutomaticFlow(host, dependencies, book, cancel_event)``.
     """
 
     def generate_page_map(self) -> None:
@@ -108,19 +109,20 @@ class _LoginCreator:
 class AutomaticFlow:
     """Encadeia mapa, auditoria e folhas sem pedir nada no meio.
 
-    Exemplo: ``AutomaticFlow(host, dependencies, cancel_event).start()``.
+    Exemplo: ``AutomaticFlow(host, dependencies, book, cancel_event).start()``.
     """
 
     def __init__(
         self,
         host: FlowHost,
         dependencies: DesktopApplicationDependencies,
+        book: FinalBookStep,
         cancel_event: threading.Event,
     ) -> None:
         self._host = host
         self._work = dependencies.automatic
         self._learner = dependencies.learner
-        self._opener = dependencies.opener
+        self._book = book
         self._cancel_event = cancel_event
         self._active = False
         self._audit_again = False
@@ -306,8 +308,7 @@ class AutomaticFlow:
             self._host.end_long_step(f"{_STEP}: nada para adaptar.", status)
         else:
             self._host.complete_step(4, status)
-            if result.summary.count(Outcome.READY):
-                self._open_preview(preview)
+            self._book.build_if_old(status)
 
     def _login(self, workspace: BookWorkspace) -> None:
         creator = _LoginCreator(self._work)
@@ -331,12 +332,6 @@ class AutomaticFlow:
             return
         status = "O livro está salvo. Continuar livro abre o login de novo."
         self._host.end_long_step(f"{_STEP}: login cancelado.", status)
-
-    def _open_preview(self, preview: Path) -> None:
-        try:
-            self._opener.open_file(preview)
-        except OSError as error:
-            self._host.report_error("As folhas estão prontas, mas a prévia não abriu.", error)
 
 
 def result_message(result: AutomaticResult) -> str:
@@ -374,7 +369,7 @@ def _round_message(result: AutomaticResult) -> str:
             "Clique em Continuar livro para retomar."
         )
     if ready:
-        return f"{ready} folhas prontas. Agora é sua vez: revise a prévia e a planilha."
+        return f"{ready} folhas prontas. Agora é sua vez: revise o livro e a planilha."
     if result.plan.activities:
         return "" if summary.outcomes else "Nenhuma folha nova para este livro."
     return empty_plan_reason(result.plan)

@@ -239,5 +239,6 @@ class DesktopApplicationDependencies:
     runner: BackgroundRunner
     automatic: AutomaticWork
     learner: BookLearning
+    book_creator: PageMapCreator
     recent_books: RecentBookStore
     adaptation: AdaptationDependencies | None = None

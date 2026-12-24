@@ -8,12 +8,15 @@ import pytest
 from adaptation_fixtures import activity
 from synthetic_book import write_synthetic_book
 
+from adaptbook.adaptation.models import AdaptationRecord
 from adaptbook.adaptation.planning import plan_adaptation
+from adaptbook.adaptation.storage import write_record
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.audit.identity import StartedWork
 from adaptbook.audit.models import AuditDocument, AuditedActivity, BoundingBox
 from adaptbook.audit.segmentation import ActivitySegment
 from adaptbook.configuration import read_configuration, write_configuration
+from adaptbook.final_book.contents import read_contents
 from adaptbook.page_map.generation import PageMapGenerator, write_page_map
 from adaptbook.page_map.models import MarkerType, PageMarker, PositionedWord, enclosing_box
 from adaptbook.page_map.reading import load_page_map
@@ -151,3 +154,29 @@ def test_new_map_with_other_terms_keeps_ids(workspace: BookWorkspace) -> None:
     after = _places(workspace)
     assert len(after) > len(before)
     assert after.items() >= before.items()
+
+
+def test_final_book_keeps_each_sheet_after_a_new_detection(workspace: BookWorkspace) -> None:
+    """O PDF final lê a folha pelo id: a mesma atividade recebe a mesma folha."""
+
+    before = _places(workspace)
+    chosen = [item.request.activity_id for item in plan_adaptation(workspace).activities]
+    for name in chosen:
+        folha = {
+            "titulo": name,
+            "instrucoes": "Lisez et répondez.",
+            "itens": [{"numero": 1, "enunciado": "Où va Marie ?"}],
+            "gabarito": [{"item": 1, "resposta": "À la gare."}],
+        }
+        data = {"atividade": name, "pagina": int(name[1:4]), "status": "pronta"}
+        record = data | {"origem_texto": "sem_texto_base", "folha": folha}
+        write_record(workspace.root, AdaptationRecord.model_validate(record))
+    _add_marker_on_top(workspace, int(chosen[0][1:4]))
+
+    AuditGenerator().generate(workspace)
+
+    sheets = read_contents(workspace.root).sheets
+    assert [item.sheet.title for item in sheets] == chosen
+    for item in sheets:
+        found = item.activity
+        assert (found.page, found.label, found.box) == before[item.sheet.title]

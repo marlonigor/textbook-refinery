@@ -2,7 +2,7 @@
 
 O Adaptbook transforma um textbook em PDF em um material de estudo que não depende de áudio, vídeo, links ou aplicativos externos. Ele é feito para quem imprime o livro ou escreve em uma mesa digitalizadora e quer resolver tudo apenas com o PDF final.
 
-A primeira entrega cria uma área de trabalho segura para cada livro. O PDF original continua intacto e os próximos resultados serão gravados na pasta `trabalho/` ao lado dele.
+O resultado é um PDF com o livro inteiro: todas as páginas e atividades originais, na ordem de sempre, e cada atividade adaptada logo depois da página dela. O PDF original não é alterado. Tudo fica na pasta `trabalho/`, ao lado dele.
 
 ## Início rápido
 
@@ -14,7 +14,7 @@ Pré-requisito: Python 3.13 no Windows.
 ```
 
 Clique em **Adaptar um livro** e escolha o PDF. O Adaptbook faz o mapa, a
-auditoria e as folhas adaptadas em sequência, e abre a prévia no fim. **Cancelar**
+auditoria, as folhas e o livro adaptado em sequência, e abre o PDF final. **Cancelar**
 para a qualquer momento e **Continuar livro** retoma do ponto em que parou, sem
 refazer o que está pronto. Os livros abertos ficam na lista **Seus livros**.
 
@@ -29,7 +29,8 @@ do plano. No limite, o Adaptbook guarda o que está pronto e tenta de novo a cad
 
 A sua parte é a revisão. Marque `aprovar` ou `refazer` na planilha de adaptações e,
 se quiser, decida as atividades em dúvida na planilha da auditoria. Salve, feche o
-Excel e clique em **Continuar livro**: as escolhas entram sozinhas.
+Excel e clique em **Continuar livro**: as escolhas entram sozinhas e o PDF final é
+montado de novo.
 
 ### Qualquer livro
 
@@ -181,6 +182,25 @@ mostra o motivo na planilha: corrija o JSON e importe de novo. O
 Na janela, o bloco **Adaptações** tem os botões **Exportar pedidos (sem chave)**,
 que grava os pedidos e abre a pasta, e **Importar respostas**, que confere as
 folhas e atualiza prévia e planilha. Nenhum dos dois pede chave.
+
+### Livro adaptado (etapa 5)
+
+```powershell
+.\.venv\Scripts\adaptbook.exe montar-livro "C:\Livros\trabalho\espanhol-a2"
+```
+
+Grava `05_livro/<nome-do-livro>-adaptado.pdf`:
+
+- As páginas originais entram inteiras e na ordem. Um aviso pequeno, em espaço
+  livre da página, leva à versão adaptada.
+- A folha adaptada vem logo depois da página da atividade, no mesmo tamanho, com
+  linhas para responder à mão. O leitor de PDF mostra `12` e depois `12-A`.
+- O gabarito das adaptações fica no fim, com links de ida e volta.
+- Folha com conteúdo criado sai marcada como rascunho até você aprovar.
+
+Antes de publicar, o Adaptbook reabre o PDF e confere se nenhuma página do livro
+mudou ou sumiu. O `relatorio.json` da mesma pasta lista onde cada folha ficou e
+quais atividades ficaram sem folha.
 
 ## Verificação do projeto
 
