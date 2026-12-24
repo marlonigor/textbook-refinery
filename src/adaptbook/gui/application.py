@@ -6,9 +6,11 @@ from pathlib import Path
 from tkinter import ttk
 
 from adaptbook.audit.generation import AuditCancelledError
+from adaptbook.final_book.generation import final_book_path
 from adaptbook.gui.actions import ActionBar, ActionCommands, RecentBooksList
 from adaptbook.gui.adaptation_panel import AdaptationPanel, adaptation_preview_path
 from adaptbook.gui.artifacts import audit_path, audit_summary, page_map_path, review_sheet_path
+from adaptbook.gui.book_step import FinalBookStep
 from adaptbook.gui.errors import EXPECTED_ERRORS
 from adaptbook.gui.flow import AutomaticFlow
 from adaptbook.gui.layout import build_feedback, build_heading, build_steps
@@ -41,9 +43,8 @@ class AdaptbookDesktopApplication:
         self._step_labels: list[ttk.Label] = []
         self._steps_visible = False
         self._adaptation: AdaptationPanel | None = None
-        self.flow = AutomaticFlow(
-            self, dependencies.automatic, dependencies.opener, self._cancel_event
-        )
+        self.book = FinalBookStep(self, dependencies.book_creator, dependencies.opener)
+        self.flow = AutomaticFlow(self, dependencies.automatic, self.book, self._cancel_event)
         apply_theme(root)
         self._build_layout()
 
@@ -119,7 +120,7 @@ class AdaptbookDesktopApplication:
         return self._recent_list.names
 
     def adapt_book(self) -> None:
-        """Botão principal: pede o PDF e segue sozinho até as folhas.
+        """Botão principal: pede o PDF e segue sozinho até o livro adaptado.
 
         Exemplo: ``application.adapt_book()``.
         """
@@ -337,7 +338,7 @@ class AdaptbookDesktopApplication:
         )
         if (adaptation := self._dependencies.adaptation) is not None:
             opener = self._dependencies.opener
-            self._adaptation = AdaptationPanel(self, adaptation, opener, panel)
+            self._adaptation = AdaptationPanel(self, adaptation, opener, panel, self.book)
         self._show_recent_books()
 
     def _build_actions(self, panel: ttk.Frame) -> ActionBar:
@@ -390,23 +391,25 @@ class AdaptbookDesktopApplication:
         self._status.set(f"{message} {self._restore_progress(workspace)}".strip())
 
     def _restore_progress(self, workspace: BookWorkspace) -> str:
-        if self._adaptation is not None and adaptation_preview_path(workspace).is_file():
+        completed, message = self._saved_progress(workspace)
+        if completed >= 3:  # noqa: PLR2004
             self._show_audit_buttons()
-            self._mark_steps_completed(4)
-            self._progress.set(100.0)
-            return "Há adaptações feitas; abra a prévia ou continue adaptando."
-        if audit_path(workspace).is_file():
-            self._show_audit_buttons()
-            self._mark_steps_completed(3)
-            self._progress.set(100.0)
-            return "A auditoria já existe; abra a planilha ou audite de novo."
-        if page_map_path(workspace).is_file():
+        elif completed == 2:  # noqa: PLR2004
             self._actions.show_audit()
-            self._mark_steps_completed(2)
-            self._progress.set(100.0)
-            return "O mapa de páginas já existe; gere de novo se quiser."
-        self._mark_steps_completed(1)
-        return ""
+        self._mark_steps_completed(completed)
+        self._progress.set(100.0 if completed > 1 else 0.0)
+        return message
+
+    def _saved_progress(self, workspace: BookWorkspace) -> tuple[int, str]:
+        if self._adaptation is not None and final_book_path(workspace).is_file():
+            return 5, "O livro adaptado já existe. Continuar livro atualiza com a sua revisão."
+        if self._adaptation is not None and adaptation_preview_path(workspace).is_file():
+            return 4, "Há adaptações feitas; abra a prévia ou continue adaptando."
+        if audit_path(workspace).is_file():
+            return 3, "A auditoria já existe; abra a planilha ou audite de novo."
+        if page_map_path(workspace).is_file():
+            return 2, "O mapa de páginas já existe; gere de novo se quiser."
+        return 1, ""
 
     def _show_audit_buttons(self) -> None:
         self._actions.show_sheet()

@@ -11,6 +11,7 @@ from adaptbook.adaptation.automatic import AutomaticAdaptation
 from adaptbook.adaptation.model_port import AdaptationModel, ModelUnavailableError
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.configuration import ModelSettings
+from adaptbook.final_book.generation import FinalBookGenerator
 from adaptbook.gui.adapters import ThreadBackgroundRunner
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import (
@@ -404,6 +405,7 @@ def _application(  # noqa: PLR0913
         audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
         automatic=automatic or AutomaticAdaptation(_no_claude_code, lambda _cancel: False),
+        book_creator=FinalBookGenerator(),
         recent_books=recent_books or FakeRecentBooks(),
         adaptation=adaptation,
     )

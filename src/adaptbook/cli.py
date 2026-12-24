@@ -9,6 +9,7 @@ from adaptbook.adapt_commands import adapt, adaptation_report, review_adaptation
 from adaptbook.audit.generation import AuditGenerator, import_review
 from adaptbook.audit.models import AuditDocument
 from adaptbook.audit.review import REVIEW_SHEET, ReviewError
+from adaptbook.book_commands import build_command
 from adaptbook.key_commands import key_app
 from adaptbook.page_map.extraction import PageMapExtractionError
 from adaptbook.page_map.generation import PageMapGenerator
@@ -27,6 +28,7 @@ app.command("revisar-adaptacoes")(review_adaptations)
 app.command("relatorio-adaptacoes")(adaptation_report)
 app.command("exportar-pedidos")(export_command)
 app.command("importar-respostas")(import_command)
+app.command("montar-livro")(build_command)
 
 
 @app.command()

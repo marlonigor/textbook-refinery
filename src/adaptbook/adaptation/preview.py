@@ -60,6 +60,18 @@ def write_preview(workspace_root: Path, records: Iterable[AdaptationRecord]) -> 
     return path
 
 
+def skill_change_text(sheet: AdaptedSheet) -> str | None:
+    """Frase que conta ao aluno a troca de habilidade, se houve (regra pedagógica 6).
+
+    Exemplo: ``skill_change_text(sheet)``.
+    """
+
+    if sheet.skill_change is None:
+        return None
+    source, target = _SKILLS[sheet.skill_change.source], _SKILLS[sheet.skill_change.target]
+    return f"Esta atividade trocou {source} por {target}."
+
+
 def _section(record: AdaptationRecord) -> str:
     review = _review_box(record)
     if record.sheet is None:
@@ -75,10 +87,8 @@ def _sheet(sheet: AdaptedSheet) -> str:
         f"<h2>{escape(sheet.title)}</h2>",
         f"<p>{escape(sheet.instructions)}</p>",
     ]
-    if sheet.skill_change is not None:
-        source = _SKILLS[sheet.skill_change.source]
-        target = _SKILLS[sheet.skill_change.target]
-        parts.append(f"<p><em>Esta atividade trocou {source} por {target}.</em></p>")
+    if (change := skill_change_text(sheet)) is not None:
+        parts.append(f"<p><em>{change}</em></p>")
     if sheet.base_text is not None:
         parts.append(f'<div class="texto">{escape(sheet.base_text)}</div>')
     items = "".join(f'<li value="{item.number}">{escape(item.prompt)}</li>' for item in sheet.items)
