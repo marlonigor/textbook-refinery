@@ -68,6 +68,16 @@ def write_record(workspace_root: Path, record: AdaptationRecord) -> Path:
     return path
 
 
+def work_ids(workspace_root: Path) -> frozenset[str]:
+    """Ids com estado, pedido, resposta ou transcrição gravados em ``04_adaptacao``.
+
+    Exemplo: ``"p012-a01" in work_ids(workspace.root)``.
+    """
+
+    folder = workspace_root / ADAPTATION_FOLDER
+    return frozenset(path.stem for path in folder.glob("*/p*-a*.*"))
+
+
 def read_all_records(workspace_root: Path) -> tuple[AdaptationRecord, ...]:
     """Estado de todas as atividades já começadas, em ordem de página e atividade.
 
