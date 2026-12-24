@@ -33,6 +33,7 @@ def _pages(**counts: int) -> list[MappedPage]:
         ({"en": 30, "es": 10}, "es"),
         ({"en": 40, "fr": 1}, "en"),
         ({"pt": 15, "es": 15}, None),
+        ({"fr": 4}, "fr"),
         ({"fr": 3}, None),
     ],
 )

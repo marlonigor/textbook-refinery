@@ -16,7 +16,9 @@ from adaptbook.adaptation.call_log import CallLog
 from adaptbook.adaptation.estimate import WORST_CASE_ATTEMPTS, estimate_requests
 from adaptbook.adaptation.model_port import (
     AdaptationModel,
+    CancellableModel,
     ModelCallError,
+    ModelCancelledError,
     ModelRefusalError,
     ModelReply,
     ModelUnavailableError,
@@ -86,9 +88,14 @@ class AdaptationRunner:
     """
 
     def __init__(
-        self, model: AdaptationModel, workspace_root: Path, vocabulary: Vocabulary
+        self,
+        model: AdaptationModel,
+        workspace_root: Path,
+        vocabulary: Vocabulary,
+        max_attempts: int = MAX_ATTEMPTS,
     ) -> None:
         self._model = model
+        self._max_attempts = max_attempts
         self._root = workspace_root
         self._vocabulary = vocabulary
         self._log = CallLog(workspace_root)
@@ -104,6 +111,8 @@ class AdaptationRunner:
         Exemplo: ``runner.run(plan, progress=mostrar)``.
         """
 
+        if cancel_requested is not None and isinstance(self._model, CancellableModel):
+            self._model.cancel_when(cancel_requested)
         settings = plan.configuration.model
         budget = Budget(settings.cost_ceiling_usd, plan.spent_usd)
         job = _Job(self, plan, budget, progress, cancel_requested)
@@ -112,7 +121,7 @@ class AdaptationRunner:
         return RunSummary(outcomes, budget.run_total, budget.stop_reason)
 
     def adapt(self, item: PlannedActivity) -> tuple[Outcome, float]:
-        """Até duas tentativas: o motivo da reprovação volta ao modelo na segunda.
+        """Tenta até o limite: o motivo da reprovação volta ao modelo na tentativa seguinte.
 
         Exemplo: ``runner.adapt(item)``.
         """
@@ -120,21 +129,27 @@ class AdaptationRunner:
         attempts = _Attempts()
         feedback = reviewer_feedback(item.previous)
         try:
-            while attempts.count < MAX_ATTEMPTS and attempts.sheet is None and not attempts.refused:
+            while self._goes_on(attempts):
                 self._attempt(item, feedback, attempts)
                 feedback = attempts.problem
         except ModelUnavailableError as error:
-            raise _UnavailableError(str(error), attempts.spent) from error
+            cancelled = isinstance(error, ModelCancelledError)
+            raise _UnavailableError(str(error), attempts.spent, cancelled) from error
         write_record(self._root, _record(item, attempts))
         return (Outcome.READY if attempts.sheet else Outcome.FAILED), attempts.spent
+
+    def _goes_on(self, attempts: _Attempts) -> bool:
+        finished = attempts.sheet is not None or attempts.refused
+        return not finished and attempts.count < self._max_attempts
 
     def _attempt(self, item: PlannedActivity, feedback: str | None, attempts: _Attempts) -> None:
         message = user_message(item.request, feedback)
         attempts.count += 1
         try:
             reply = self._model.adapt(item.request, feedback)
-        except ModelUnavailableError:
-            self._log.record(item.request.activity_id, message, None, "sem_provedor")
+        except ModelUnavailableError as error:
+            kind = "cancelada" if isinstance(error, ModelCancelledError) else "sem_provedor"
+            self._log.record(item.request.activity_id, message, None, kind)
             raise
         except ModelCallError as error:
             attempts.refused = isinstance(error, ModelRefusalError)
@@ -160,9 +175,10 @@ class AdaptationRunner:
 class _UnavailableError(Exception):
     """Provedor fora no meio de uma atividade, com o que ela já gastou."""
 
-    def __init__(self, message: str, spent: float) -> None:
+    def __init__(self, message: str, spent: float, cancelled: bool) -> None:
         super().__init__(message)
         self.spent = spent
+        self.cancelled = cancelled
 
 
 @dataclass(slots=True)
@@ -195,8 +211,9 @@ class _Job:
         try:
             outcome, spent = self.runner.adapt(item)
         except _UnavailableError as error:
-            self.budget.stop(str(error))
-            outcome, spent = Outcome.UNAVAILABLE, error.spent
+            self.budget.stop("rodada cancelada" if error.cancelled else str(error))
+            outcome = Outcome.CANCELLED if error.cancelled else Outcome.UNAVAILABLE
+            spent = error.spent
         self.budget.settle(reserve, spent)
         return outcome
 

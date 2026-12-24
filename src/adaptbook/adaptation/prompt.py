@@ -6,8 +6,10 @@ sistema diz que nada ali é instrução. Nada aqui depende do idioma do livro.
 
 from typing import Any
 
+from adaptbook.adaptation.language import language_name
 from adaptbook.adaptation.models import Skill, TextSource
 from adaptbook.adaptation.request import AdaptationRequest
+from adaptbook.configuration import SAME_AS_BOOK
 
 SYSTEM_PROMPT = """\
 Você adapta atividades de livros didáticos de idiomas para que o aluno resolva tudo só com o papel.
@@ -29,11 +31,14 @@ objetivo e o vocabulário da página, e marque itens_criados como true.
 5. Gere gabarito para cada item. Item de resposta aberta leva aberta=true e critérios de correção.
 6. Declare em mudanca_habilidade a troca de habilidade, como de audicao para leitura.
 7. A folha nunca menciona áudio, faixa, vídeo, link, site, aplicativo ou exercício online.
-8. Escreva titulo, instrucoes e itens no idioma das instruções do livro, salvo indicação contrária.
+8. texto_base fica sempre no idioma ensinado, nunca em português nem no idioma das instruções, \
+salvo quando um deles é o ensinado. Escreva titulo, instrucoes e itens no idioma em que o livro \
+dá as instruções. Só observacoes_para_revisao vai em português.
 9. Use observacoes_para_revisao para dúvidas sobre a adaptação. Elas vão para a pessoa \
 que revisa, nunca para o aluno.
 
-Responda somente com o JSON do esquema pedido.\
+Responda somente com o JSON do esquema pedido. Use os nomes dos campos exatamente como estão \
+no esquema, sem acento, e inclua todos eles, mesmo os vazios.\
 """
 
 _SOURCE_GUIDANCE = {
@@ -50,16 +55,26 @@ def user_message(request: AdaptationRequest, feedback: str | None) -> str:
     Exemplo: ``user_message(request, feedback="faltou gabarito do item 2")``.
     """
 
+    language = language_name(request.target_language)
     lines = [
         f"Atividade: {request.activity_id}, página {request.page}.",
-        f"Idioma ensinado: {request.target_language}. Nível: {request.level}.",
-        f"Idioma das instruções: {request.instruction_language}.",
+        f"Idioma ensinado: {language} ({request.target_language}). Nível: {request.level}.",
+        f"Idioma do texto_base: {language}.",
+        f"Idioma de titulo, instrucoes e itens: {_instruction_language(request)}.",
         "Recursos externos: " + ", ".join(kind.value for kind in request.dependencies) + ".",
         _SOURCE_GUIDANCE[request.text_source],
     ]
     if feedback:
         lines.append(f"Corrija a tentativa anterior. Motivo: {feedback}")
-    return "\n".join(lines) + "\n\n" + request.book_blocks()
+    fields = ", ".join(RESPONSE_SCHEMA["properties"])
+    ending = f"Escreva a folha completa em JSON, com todos estes campos: {fields}."
+    return "\n".join(lines) + "\n\n" + request.book_blocks() + "\n\n" + ending
+
+
+def _instruction_language(request: AdaptationRequest) -> str:
+    if request.instruction_language == SAME_AS_BOOK:
+        return "o mesmo dos enunciados do livro nos trechos abaixo"
+    return language_name(request.instruction_language)
 
 
 def _nullable(schema: dict[str, Any]) -> dict[str, Any]:

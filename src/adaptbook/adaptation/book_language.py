@@ -19,7 +19,8 @@ from adaptbook.page_map.reading import load_page_map
 from adaptbook.workspace import BookWorkspace
 
 _CHUNK_WORDS = 20
-_MIN_CHUNKS = 10
+# Apostila de poucas páginas também conta; menos que isto não dá para confiar.
+_MIN_CHUNKS = 4
 # Fração dos trechos que um idioma precisa ter para não ser citação ou ruído.
 _MIN_SHARE = 0.1
 _LANGUAGES: dict[str, TargetLanguage] = {

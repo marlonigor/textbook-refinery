@@ -12,7 +12,6 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,17 +19,25 @@ from adaptbook.adaptation.model_port import (
     LOGIN_REQUIRED,
     USAGE_LIMIT,
     ModelCallError,
+    ModelCancelledError,
     ModelRefusalError,
     ModelReply,
     ModelResponseError,
     ModelUnavailableError,
     ModelUsage,
 )
+from adaptbook.adaptation.models import AdaptedSheet
 from adaptbook.adaptation.prompt import RESPONSE_SCHEMA, SYSTEM_PROMPT, user_message
 from adaptbook.adaptation.request import AdaptationRequest
 from adaptbook.adaptation.runner import CancellationCheck
-from adaptbook.adaptation.subscription import SUBSCRIPTION_MODEL, parse_sheet
+from adaptbook.adaptation.subscription import SUBSCRIPTION_MODEL, check_sheet, parse_sheet
 from adaptbook.configuration import ModelSettings
+from adaptbook.providers.processes import (
+    Finished,
+    ProcessCancelledError,
+    ProcessLimits,
+    run_cancellable,
+)
 
 _ANSWER_TIMEOUT_SECONDS = 900
 _STATUS_TIMEOUT_SECONDS = 60
@@ -46,13 +53,8 @@ _TOO_MANY_REQUESTS = 429
 # Pedido recusado pelo conteúdo ou tamanho: só esta atividade falha, a rodada segue.
 _REQUEST_ERRORS = frozenset({400, 413})
 _PROMPT_FILE = "sistema.txt"
-
-
-@dataclass(frozen=True, slots=True)
-class _Finished:
-    code: int
-    output: str
-    errors: str
+# Fim da chamada quando o Claude Code desiste de obter o JSON do esquema.
+_SCHEMA_GIVEN_UP = "error_max_structured_output_retries"
 
 
 def connect_claude_code(settings: ModelSettings) -> "ClaudeCodeModel":
@@ -124,7 +126,8 @@ def _installed() -> str:
 
 
 def _login_method(executable: str) -> object:
-    finished = _run([executable, "auth", "status"], "", Path.home(), _STATUS_TIMEOUT_SECONDS)
+    limits = ProcessLimits(_STATUS_TIMEOUT_SECONDS, _never)
+    finished = _run([executable, "auth", "status"], "", Path.home(), limits)
     return _json(finished.output).get("authMethod")
 
 
@@ -152,6 +155,15 @@ class ClaudeCodeModel:
         self._cwd = Path(self._folder.name)
         (self._cwd / _PROMPT_FILE).write_text(_system_prompt(), encoding="utf-8")
         self._command = _command(executable, settings)
+        self._cancel_requested: CancellationCheck = _never
+
+    def cancel_when(self, cancel_requested: CancellationCheck) -> None:
+        """Encerra o Claude no meio da resposta quando a pessoa cancela.
+
+        Exemplo: ``model.cancel_when(cancel_event.is_set)``.
+        """
+
+        self._cancel_requested = cancel_requested
 
     def adapt(self, request: AdaptationRequest, feedback: str | None) -> ModelReply:
         """Envia uma atividade pela entrada padrão e devolve a folha validada.
@@ -160,17 +172,33 @@ class ClaudeCodeModel:
         """
 
         message = user_message(request, feedback)
-        finished = _run(self._command, message, self._cwd, _ANSWER_TIMEOUT_SECONDS)
-        reply = _json(finished.output)
-        if "result" not in reply:
-            detail = (finished.errors or finished.output).strip()[-300:]
-            raise ModelUnavailableError(f"O Claude Code não respondeu: {detail or finished.code}")
+        limits = ProcessLimits(_ANSWER_TIMEOUT_SECONDS, self._cancel_requested)
+        reply = _reply(_run(self._command, message, self._cwd, limits))
         usage = _usage(reply)
         if reply.get("stop_reason") == "refusal":
             raise ModelRefusalError("O modelo recusou adaptar esta atividade.", usage)
         if reply.get("is_error"):
             raise _call_error(reply, usage)
-        return ModelReply(parse_sheet(str(reply["result"]), request.activity_id, usage), usage)
+        return ModelReply(_sheet(reply, request.activity_id, usage), usage)
+
+
+def _reply(finished: Finished) -> dict[str, Any]:
+    reply = _json(finished.output)
+    if "result" in reply or "structured_output" in reply:
+        return reply
+    if reply.get("subtype") == _SCHEMA_GIVEN_UP:
+        raise ModelResponseError(
+            "Resposta fora do contrato: o Claude não seguiu o esquema.", _usage(reply)
+        )
+    detail = (finished.errors or finished.output).strip()[-300:]
+    raise ModelUnavailableError(f"O Claude Code não respondeu: {detail or finished.code}")
+
+
+def _sheet(reply: Mapping[str, Any], source: str, usage: ModelUsage) -> AdaptedSheet:
+    structured = reply.get("structured_output")
+    if structured is not None:
+        return check_sheet(structured, source, usage)
+    return parse_sheet(str(reply["result"]), source, usage)
 
 
 def _command(executable: str, settings: ModelSettings) -> list[str]:
@@ -185,7 +213,15 @@ def _command(executable: str, settings: ModelSettings) -> list[str]:
         "--system-prompt-file", _PROMPT_FILE,
         "--model", settings.name,
         "--effort", settings.effort,
+        *_schema_option(executable),
     ]  # fmt: skip
+
+
+def _schema_option(executable: str) -> list[str]:
+    # As aspas do JSON não sobrevivem ao claude.cmd; ali valem o esquema do prompt e o validador.
+    if executable.lower().endswith((".cmd", ".bat")):
+        return []
+    return ["--json-schema", json.dumps(RESPONSE_SCHEMA)]
 
 
 def _system_prompt() -> str:
@@ -193,26 +229,20 @@ def _system_prompt() -> str:
     return f"{SYSTEM_PROMPT}\n\nEsquema JSON da resposta, sem texto em volta:\n{schema}\n"
 
 
-def _run(command: Sequence[str], message: str, folder: Path, timeout: int) -> _Finished:
+def _run(command: Sequence[str], message: str, folder: Path, limits: ProcessLimits) -> Finished:
+    environment = _subscription_environment(os.environ)
     try:
-        finished = subprocess.run(
-            command,
-            input=message,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            cwd=folder,
-            env=_subscription_environment(os.environ),
-            timeout=timeout,
-            check=False,
-            # Sem isto, cada chamada pisca um terminal na frente da janela no Windows.
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        return run_cancellable(command, message, folder, environment, limits)
+    except ProcessCancelledError as error:
+        raise ModelCancelledError("Cancelado pela pessoa.") from error
     except subprocess.TimeoutExpired as error:
         raise ModelUnavailableError("O Claude Code demorou demais para responder.") from error
     except OSError as error:
         raise ModelUnavailableError(f"Não consegui abrir o Claude Code: {error}") from error
-    return _Finished(finished.returncode, finished.stdout, finished.stderr)
+
+
+def _never() -> bool:
+    return False
 
 
 def _subscription_environment(environment: Mapping[str, str]) -> dict[str, str]:
@@ -240,7 +270,7 @@ def _usage(reply: Mapping[str, Any]) -> ModelUsage:
 
 
 def _call_error(reply: Mapping[str, Any], usage: ModelUsage) -> ModelCallError:
-    status, detail = reply.get("api_error_status"), str(reply["result"]).strip()
+    status, detail = reply.get("api_error_status"), str(reply.get("result", "")).strip()
     if status == _TOO_MANY_REQUESTS or "hit your" in detail.casefold():
         return ModelUnavailableError(f"{USAGE_LIMIT} ({detail})", usage)
     if status == _UNAUTHORIZED or reply.get("api_error") == "no_credential":

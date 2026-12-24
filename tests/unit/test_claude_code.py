@@ -12,6 +12,7 @@ from adaptation_fixtures import activity, page, words_line
 from adaptbook.adaptation.model_port import (
     LOGIN_REQUIRED,
     USAGE_LIMIT,
+    ModelCancelledError,
     ModelRefusalError,
     ModelResponseError,
     ModelUnavailableError,
@@ -24,6 +25,7 @@ from adaptbook.providers.claude_code import (
     connect_claude_code,
     login_claude_code,
 )
+from adaptbook.providers.processes import Finished, ProcessCancelledError, ProcessLimits
 
 _SHEET = {
     "titulo": "Folha",
@@ -34,21 +36,29 @@ _SHEET = {
 
 
 class _Claude:
-    """Troca ``subprocess.run`` e guarda cada chamada."""
+    """Troca a execução do programa e guarda cada chamada."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *outputs: object) -> None:
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self._outputs = list(outputs)
-        monkeypatch.setattr(subprocess, "run", self._run)
+        monkeypatch.setattr(claude_code, "run_cancellable", self._run)
         monkeypatch.setattr(claude_code, "find_claude_code", lambda: "claude")
 
-    def _run(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+    def _run(
+        self,
+        command: list[str],
+        message: str,
+        folder: Path,
+        environment: dict[str, str],
+        limits: ProcessLimits,
+    ) -> Finished:
+        options = {"input": message, "cwd": folder, "env": environment, "limits": limits}
         self.calls.append((command, options))
         output = self._outputs.pop(0)
         if isinstance(output, Exception):
             raise output
         text = output if isinstance(output, str) else json.dumps(output)
-        return subprocess.CompletedProcess(command, 0, text, "")
+        return Finished(0, text, "")
 
 
 def _request() -> AdaptationRequest:
@@ -135,7 +145,14 @@ def test_says_when_claude_code_is_missing(monkeypatch: pytest.MonkeyPatch) -> No
             "não aceitou",
         ),
         (_reply(stop_reason="refusal"), ModelRefusalError, "recusou"),
-        (_reply(result="desculpe"), ModelResponseError, "p012-a01"),
+        (_reply(result="desculpe"), ModelResponseError, "não é JSON"),
+        (_reply(result='{"titulo": "Folha"}'), ModelResponseError, "instrucoes: campo obrigatório"),
+        (
+            {"subtype": "error_max_structured_output_retries", "is_error": True},
+            ModelResponseError,
+            "não seguiu o esquema",
+        ),
+        (ProcessCancelledError(), ModelCancelledError, "Cancelado"),
         ("error: unknown option", ModelUnavailableError, "unknown option"),
         (subprocess.TimeoutExpired("claude", 1), ModelUnavailableError, "demorou"),
     ],
@@ -149,6 +166,32 @@ def test_translates_failures(
 
     with pytest.raises(error, match=message):
         ClaudeCodeModel("claude", ModelSettings()).adapt(_request(), None)
+
+
+def test_prefers_structured_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O Claude Code garante o esquema; o texto solto só vale sem a resposta estruturada."""
+
+    claude = _Claude(monkeypatch, _reply(result="Pronto!", structured_output=_SHEET))
+
+    reply = ClaudeCodeModel("claude", ModelSettings()).adapt(_request(), None)
+
+    command = claude.calls[0][0]
+    schema = json.loads(command[command.index("--json-schema") + 1])
+    assert "instrucoes" in schema["required"]
+    assert reply.sheet.title == "Folha"
+    # As aspas do esquema quebrariam no claude.cmd do npm.
+    script = ClaudeCodeModel(r"C:\npm\claude.CMD", ModelSettings())
+    assert "--json-schema" not in script._command
+
+
+def test_cancel_reaches_the_running_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    claude = _Claude(monkeypatch, _reply())
+    model = ClaudeCodeModel("claude", ModelSettings())
+
+    model.cancel_when(lambda: True)
+    model.adapt(_request(), None)
+
+    assert claude.calls[0][1]["limits"].cancel_requested()
 
 
 class _Login:

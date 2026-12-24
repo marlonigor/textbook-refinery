@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from adaptbook.adaptation.model_port import ModelReply, ModelResponseError, ModelUsage
 from adaptbook.adaptation.models import AdaptedSheet
@@ -20,6 +21,7 @@ from adaptbook.adaptation.request import AdaptationRequest
 from adaptbook.adaptation.runner import reviewer_feedback
 from adaptbook.adaptation.storage import ADAPTATION_FOLDER, record_path
 from adaptbook.file_storage import write_text_atomically
+from adaptbook.vocabulary import normalize_term
 
 REQUESTS_FOLDER = "pedidos"
 RESPONSES_FOLDER = "respostas"
@@ -27,6 +29,7 @@ INSTRUCTIONS_FILE = "LEIA-ME.md"
 SUBSCRIPTION_MODEL = "assinatura"
 # O corredor reserva custo de API por atividade; na assinatura nada é cobrado.
 _NO_CEILING_USD = 1000.0
+_MAX_PROBLEMS = 6
 _NO_USAGE = ModelUsage(SUBSCRIPTION_MODEL, 0, 0, 0.0)
 _STEPS = """\
 # Pedidos de adaptação para uma sessão do Claude
@@ -188,12 +191,40 @@ def parse_sheet(text: str, source: str, usage: ModelUsage) -> AdaptedSheet:
     """
 
     try:
-        return AdaptedSheet.model_validate_json(_strip_fences(text))
-    except ValidationError as error:
-        problem = error.errors()[0]
-        where = ".".join(str(part) for part in problem["loc"]) or "resposta"
-        message = f"Resposta fora do contrato em {source}: {where}: {problem['msg']}"
+        contents = json.loads(_strip_fences(text))
+    except ValueError as error:
+        message = f"Resposta fora do contrato em {source}: não é JSON válido: {error}"
         raise ModelResponseError(message, usage) from error
+    return check_sheet(contents, source, usage)
+
+
+def check_sheet(contents: object, source: str, usage: ModelUsage) -> AdaptedSheet:
+    """Valida a folha já lida e junta todos os problemas numa mensagem.
+
+    Exemplo: ``check_sheet(reply["structured_output"], "p012-a01", usage)``.
+    """
+
+    try:
+        return AdaptedSheet.model_validate_json(json.dumps(_plain_names(contents)))
+    except ValidationError as error:
+        problems = "; ".join(_problem(detail) for detail in error.errors()[:_MAX_PROBLEMS])
+        message = f"Resposta fora do contrato em {source}: {problems}"
+        raise ModelResponseError(message, usage) from error
+
+
+def _problem(detail: ErrorDetails) -> str:
+    where = ".".join(str(part) for part in detail["loc"]) or "resposta"
+    explained = {"missing": "campo obrigatório ausente", "extra_forbidden": "campo desconhecido"}
+    return f"{where}: {explained.get(detail['type'], detail['msg'])}"
+
+
+def _plain_names(contents: object) -> object:
+    # O modelo às vezes corrige a grafia do campo: "instruções" no lugar de "instrucoes".
+    if isinstance(contents, dict):
+        return {normalize_term(str(key)): _plain_names(value) for key, value in contents.items()}
+    if isinstance(contents, list):
+        return [_plain_names(value) for value in contents]
+    return contents
 
 
 def _strip_fences(text: str) -> str:

@@ -19,6 +19,7 @@ from adaptbook.adaptation.planning import AdaptationPlan, plan_adaptation
 from adaptbook.adaptation.review import apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_sheet_path
 from adaptbook.adaptation.runner import (
+    MAX_ATTEMPTS,
     AdaptationRunner,
     CancellationCheck,
     Outcome,
@@ -33,6 +34,9 @@ from adaptbook.adaptation.subscription import (
 )
 from adaptbook.configuration import ModelSettings
 from adaptbook.workspace import BookWorkspace
+
+# Na assinatura, tentar de novo não custa dinheiro e evita devolver a folha à pessoa.
+_ATTEMPTS = 3
 
 ModelConnector = Callable[[ModelSettings], AdaptationModel]
 Login = Callable[[CancellationCheck], bool]
@@ -126,7 +130,7 @@ class AutomaticAdaptation:
             export_requests(plan)
             pending = len(plan.activities)
             return replace(imported, plan=plan, pending=pending, waiting_reason=str(error))
-        summary = _run(model, plan, progress, cancel_requested)
+        summary = _run(model, plan, progress, cancel_requested, _ATTEMPTS)
         return _result(plan, _merge(imported.summary, summary))
 
     def import_answers(
@@ -155,9 +159,10 @@ def _run(
     plan: AdaptationPlan,
     progress: ProgressReporter | None,
     cancel_requested: CancellationCheck | None,
+    max_attempts: int = MAX_ATTEMPTS,
 ) -> RunSummary:
     vocabulary = plan.configuration.book.vocabulary()
-    runner = AdaptationRunner(model, plan.workspace_root, vocabulary)
+    runner = AdaptationRunner(model, plan.workspace_root, vocabulary, max_attempts)
     return runner.run(without_cost(plan), progress, cancel_requested)
 
 
