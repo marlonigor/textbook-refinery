@@ -199,6 +199,20 @@ def test_odd_pages_keep_their_shape(tmp_path: Path) -> None:
     assert read_report(workspace.root).missing_characters == "日"
 
 
+def test_tightens_lines_instead_of_leaving_one_item_alone(book: BookWorkspace) -> None:
+    """Item que sobraria sozinho na segunda página cabe na primeira com pauta menor."""
+
+    activity_id = read_report_ids(book)[0]
+    items = [{"numero": n, "enunciado": "Escriba.", "aberta": True} for n in range(1, 9)]
+    key = [{"item": n, "resposta": "Libre.", "criterios": ["Una"]} for n in range(1, 9)]
+    _write_sheet(book, activity_id, folha=_sheet(itens=items, gabarito=key))
+
+    output = FinalBookGenerator().generate(book)
+
+    assert _labels(output)[:3] == ["1", "1-A", "2"]
+    assert "8." in PdfReader(output).pages[1].extract_text()
+
+
 def test_cancel_and_empty_book_leave_no_file(book: BookWorkspace, tmp_path: Path) -> None:
     """Cancelar ou não ter folha nenhuma não deixa PDF pela metade."""
 

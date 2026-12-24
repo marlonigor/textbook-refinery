@@ -42,7 +42,8 @@ DRAFT_STAMP = "Rascunho: falta sua revisão"
 _KEY_LINK = "Ver gabarito"
 _MIN_WIDTH, _MAX_WIDTH = 420.0, 842.0
 _TOP, _BOTTOM = 58, 48
-_LINE_HEIGHT = 21
+# Pauta normal primeiro; as menores só entram para não sobrar página quase vazia.
+_LINE_HEIGHTS = (21, 18, 16)
 _MAX_LINES = 8
 _CHARS_PER_LINE = 45
 _OPEN_LINES = 3
@@ -121,20 +122,21 @@ class _Links:
 class _AnswerLines(Flowable):
     """Linhas para escrever a resposta."""
 
-    def __init__(self, count: int, indent: float) -> None:
+    def __init__(self, count: int, indent: float, spacing: int) -> None:
         super().__init__()
         self._count = count
         self._indent = indent
+        self._spacing = spacing
 
     def wrap(self, available_width: float, _available_height: float) -> tuple[float, float]:
-        self.width, self.height = available_width, self._count * _LINE_HEIGHT + 8.0
+        self.width, self.height = available_width, self._count * self._spacing + 8.0
         return self.width, self.height
 
     def draw(self) -> None:
         self.canv.setStrokeColor(RULE)
         self.canv.setLineWidth(0.6)
         for index in range(1, self._count + 1):
-            y = self.height - index * _LINE_HEIGHT
+            y = self.height - index * self._spacing
             self.canv.line(self._indent, y, self.width, y)
 
 
@@ -159,11 +161,19 @@ def render_sheet(item: BookSheet, page_label: str, size: PageSize) -> RenderedPd
     Exemplo: ``render_sheet(item, "12", PageSize(612, 792)).data``.
     """
 
+    versions = [_draw_sheet(item, page_label, size, _LINE_HEIGHTS[0])]
+    if len(versions[0].links) > 1:
+        versions += [_draw_sheet(item, page_label, size, height) for height in _LINE_HEIGHTS[1:]]
+    # Cada página tem um link para o gabarito; no empate fica a pauta mais larga.
+    return min(versions, key=lambda version: len(version.links))
+
+
+def _draw_sheet(item: BookSheet, page_label: str, size: PageSize, spacing: int) -> RenderedPdf:
     sketch = _Sketch(*size.layout())
     links = _Links(sketch.scale)
-    footer = f"Página {page_label} do livro · {item.activity.id}"
+    footer = f"Página {page_label} do livro · código {item.activity.id}"
     decorate = partial(_decorate_sheet, footer=footer, draft=item.is_draft, links=links)
-    story = _sheet_story(item, page_label)
+    story = _sheet_story(item, page_label, spacing)
     return RenderedPdf(_build(story, sketch, decorate), tuple(links.areas))
 
 
@@ -205,7 +215,7 @@ def _build(
     return buffer.getvalue()
 
 
-def _sheet_story(item: BookSheet, page_label: str) -> list[Flowable]:
+def _sheet_story(item: BookSheet, page_label: str, spacing: int) -> list[Flowable]:
     sheet = item.sheet
     small = style("origem", fontSize=9, leading=13, textColor=MUTED, spaceAfter=2)
     title = style("titulo", fontName=BOLD, fontSize=17, leading=22, spaceAfter=8)
@@ -222,14 +232,16 @@ def _sheet_story(item: BookSheet, page_label: str) -> list[Flowable]:
         story.append(Paragraph(markup(dialogue_lines(sheet.base_text)), box))
     answers = {entry.item: entry.answer for entry in sheet.answer_key}
     story.append(Spacer(0, 4))
-    return story + [_item(entry, answers[entry.number]) for entry in sheet.items]
+    return story + [_item(entry, answers[entry.number], spacing) for entry in sheet.items]
 
 
-def _item(item: AdaptedItem, answer: str) -> Flowable:
+def _item(item: AdaptedItem, answer: str, spacing: int) -> Flowable:
     prompt = style("item", leftIndent=24, bulletFontName=BOLD, spaceAfter=2)
     parts: list[Flowable] = [
         Paragraph(markup(item.prompt), prompt, bulletText=f"{item.number}."),
-        _AnswerLines(count, 24) if (count := answer_lines(item, answer)) else Spacer(0, 10),
+        _AnswerLines(count, 24, spacing)
+        if (count := answer_lines(item, answer))
+        else Spacer(0, 10),
     ]
     return KeepTogether(parts)
 
