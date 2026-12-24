@@ -9,7 +9,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from adaptbook.adaptation.book_language import settle_book_language
-from adaptbook.adaptation.model_port import USAGE_LIMIT, AdaptationModel, ModelUnavailableError
+from adaptbook.adaptation.model_port import (
+    LOGIN_REQUIRED,
+    USAGE_LIMIT,
+    AdaptationModel,
+    ModelUnavailableError,
+)
 from adaptbook.adaptation.planning import AdaptationPlan, plan_adaptation
 from adaptbook.adaptation.review import apply_review, refresh_review_files
 from adaptbook.adaptation.review_sheet import AdaptationReviewError, review_sheet_path
@@ -30,6 +35,7 @@ from adaptbook.configuration import ModelSettings
 from adaptbook.workspace import BookWorkspace
 
 ModelConnector = Callable[[ModelSettings], AdaptationModel]
+Login = Callable[[CancellationCheck], bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,15 +62,34 @@ class AutomaticResult:
 
         return self.summary.stop_reason.startswith(USAGE_LIMIT)
 
+    @property
+    def needs_login(self) -> bool:
+        """Diz se falta a pessoa entrar na conta do Claude.
+
+        Exemplo: ``result.needs_login``.
+        """
+
+        reason = self.waiting_reason or self.summary.stop_reason
+        return reason.startswith(LOGIN_REQUIRED)
+
 
 class AutomaticAdaptation:
     """Leva o livro auditado até as folhas prontas para revisão.
 
-    Exemplo: ``AutomaticAdaptation(connect_claude_code).run(workspace)``.
+    Exemplo: ``AutomaticAdaptation(connect_claude_code, login_claude_code).run(workspace)``.
     """
 
-    def __init__(self, connect: ModelConnector) -> None:
+    def __init__(self, connect: ModelConnector, login: Login) -> None:
         self._connect = connect
+        self._login = login
+
+    def login(self, cancel_requested: CancellationCheck) -> bool:
+        """Abre o login oficial do Claude e espera; ``False`` se a pessoa cancelar.
+
+        Exemplo: ``automatic.login(cancel_event.is_set)``.
+        """
+
+        return self._login(cancel_requested)
 
     def run(
         self,

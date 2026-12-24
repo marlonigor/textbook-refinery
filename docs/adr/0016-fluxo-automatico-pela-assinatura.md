@@ -17,7 +17,7 @@ A documentação oficial, conferida em 24/12/2026, diz que:
 ## Decisão
 
 1. **Um botão.** "Adaptar um livro" encadeia mapa, auditoria e folhas. O estado vem dos arquivos do livro, então "Continuar livro" retoma sem refazer o que está em dia.
-2. **Claude Code local.** O app chama o `claude` instalado e logado pela própria pessoa, no computador dela. O Adaptbook não faz login e não lê credencial.
+2. **Claude Code local.** O app chama o `claude` instalado e logado pela própria pessoa, no computador dela. Sem login, o app abre `claude auth login`, que é o fluxo oficial, e continua quando ele termina. O Adaptbook não tem tela de login própria e não lê credencial.
 3. **Só assinatura.** O app confere `claude auth status` antes da rodada e tira do ambiente as variáveis que levariam à cobrança por API. Outro tipo de login é recusado.
 4. **Sem ferramentas.** A chamada usa `--tools ""`, `--safe-mode`, `--strict-mcp-config` e uma pasta temporária vazia. Vale o ADR-0013: o texto do livro é dado, e a resposta passa pelo mesmo validador.
 5. **Sem confirmação de custo.** O item 4 do ADR-0013 vale para a API paga. Na assinatura não há cobrança por chamada, e a janela avisa que o texto das atividades vai ao Claude.

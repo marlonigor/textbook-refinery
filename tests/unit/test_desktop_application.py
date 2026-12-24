@@ -403,7 +403,7 @@ def _application(  # noqa: PLR0913
         page_map_creator=page_map_creator or FakePageMapCreator(),
         audit_creator=AuditGenerator(),
         runner=runner or ImmediateRunner(),
-        automatic=automatic or AutomaticAdaptation(_no_claude_code),
+        automatic=automatic or AutomaticAdaptation(_no_claude_code, lambda _cancel: False),
         recent_books=recent_books or FakeRecentBooks(),
         adaptation=adaptation,
     )

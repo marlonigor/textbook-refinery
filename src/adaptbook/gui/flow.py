@@ -63,6 +63,25 @@ class _AutomaticCreator:
         return adaptation_preview_path(workspace)
 
 
+class _LoginCreator:
+    """Espera o login do Claude com a assinatura de ``PageMapCreator``."""
+
+    def __init__(self, work: AutomaticWork) -> None:
+        self._work = work
+        self.entered = False
+
+    def generate(
+        self,
+        workspace: BookWorkspace,
+        progress: PageMapProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> Path:
+        """Abre o login oficial e guarda se a pessoa entrou."""
+
+        self.entered = self._work.login(cancel_requested or (lambda: False))
+        return workspace.root
+
+
 class AutomaticFlow:
     """Encadeia mapa, auditoria e folhas sem pedir nada no meio.
 
@@ -83,6 +102,7 @@ class AutomaticFlow:
         self._active = False
         self._audit_again = False
         self._map_again = False
+        self._login_offered = False
         self._retry_at: float | None = None
         self._seen: dict[str, int] = {}
         self._handled: dict[str, int] = {}
@@ -93,6 +113,10 @@ class AutomaticFlow:
         Exemplo: ``flow.start()``.
         """
 
+        self._login_offered = False
+        self._start()
+
+    def _start(self) -> None:
         workspace = self._host.book_workspace
         if workspace is None or self._host.is_busy:
             return
@@ -200,6 +224,16 @@ class AutomaticFlow:
     def _finish(self, creator: _AutomaticCreator, preview: Path) -> None:
         assert creator.result is not None
         result = creator.result
+        workspace = self._host.book_workspace
+        if result.needs_login and not self._login_offered and workspace is not None:
+            self._login_offered = True
+            self._login(workspace)
+            return
+        self._show_result(creator, result, preview)
+
+    def _show_result(
+        self, creator: _AutomaticCreator, result: AutomaticResult, preview: Path
+    ) -> None:
         if result.limit_reached:
             self._retry_at = time.monotonic() + _RETRY_SECONDS
         status = result_message(result)
@@ -213,6 +247,29 @@ class AutomaticFlow:
             self._host.complete_step(4, status)
             if result.summary.count(Outcome.READY):
                 self._open_preview(preview)
+
+    def _login(self, workspace: BookWorkspace) -> None:
+        creator = _LoginCreator(self._work)
+        failed = "Não consegui entrar na conta do Claude."
+        self._host.start_long_step(
+            LongStep(
+                creator,
+                f"{_STEP}: falta entrar na sua conta do Claude.",
+                "Abri o login do Claude no navegador. Entre na conta e eu continuo o livro.",
+                self._report_progress,
+                lambda _root: self._after_login(creator),
+                lambda error: self._host.report_error(failed, error),
+            ),
+            workspace,
+        )
+
+    def _after_login(self, creator: _LoginCreator) -> None:
+        if creator.entered:
+            self._host.end_long_step(f"{_STEP}: conta do Claude conectada.", "Continuando.")
+            self._start()
+            return
+        status = "O livro está salvo. Continuar livro abre o login de novo."
+        self._host.end_long_step(f"{_STEP}: login cancelado.", status)
 
     def _open_preview(self, preview: Path) -> None:
         try:

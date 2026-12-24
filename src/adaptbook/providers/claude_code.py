@@ -10,12 +10,14 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from adaptbook.adaptation.model_port import (
+    LOGIN_REQUIRED,
     USAGE_LIMIT,
     ModelCallError,
     ModelRefusalError,
@@ -26,16 +28,20 @@ from adaptbook.adaptation.model_port import (
 )
 from adaptbook.adaptation.prompt import RESPONSE_SCHEMA, SYSTEM_PROMPT, user_message
 from adaptbook.adaptation.request import AdaptationRequest
+from adaptbook.adaptation.runner import CancellationCheck
 from adaptbook.adaptation.subscription import SUBSCRIPTION_MODEL, parse_sheet
 from adaptbook.configuration import ModelSettings
 
 _ANSWER_TIMEOUT_SECONDS = 900
 _STATUS_TIMEOUT_SECONDS = 60
+_LOGIN_TIMEOUT_SECONDS = 600
+_LOGIN_CHECK_SECONDS = 0.5
 _SUBSCRIPTION_LOGINS = frozenset({"claude.ai", "oauth_token"})
 # Com estas variáveis, o Claude Code cobraria da API em vez da assinatura.
 _BILLING_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
 # Marca de sessão aninhada, presente quando o app abre de dentro do Claude Code.
 _NESTED_SESSION = "CLAUDECODE"
+_UNAUTHORIZED = 401
 _TOO_MANY_REQUESTS = 429
 # Pedido recusado pelo conteúdo ou tamanho: só esta atividade falha, a rodada segue.
 _REQUEST_ERRORS = frozenset({400, 413})
@@ -55,18 +61,71 @@ def connect_claude_code(settings: ModelSettings) -> "ClaudeCodeModel":
     Exemplo: ``connect_claude_code(configuration.model).adapt(request, None)``.
     """
 
-    executable = find_claude_code()
-    if executable is None:
-        raise ModelUnavailableError("Não achei o Claude Code neste computador.")
-    finished = _run([executable, "auth", "status"], "", Path.home(), _STATUS_TIMEOUT_SECONDS)
-    method = _json(finished.output).get("authMethod")
+    executable = _installed()
+    method = _login_method(executable)
     if method in _SUBSCRIPTION_LOGINS:
         return ClaudeCodeModel(executable, settings)
-    if method in (None, "none"):
-        raise ModelUnavailableError("O Claude Code está sem login. Abra um terminal e rode: claude")
+    if method == "none":
+        raise ModelUnavailableError(f"{LOGIN_REQUIRED}.")
+    if method is None:
+        raise ModelUnavailableError("Não consegui conferir o login do Claude Code. Atualize-o.")
     raise ModelUnavailableError(
         f"O Claude Code está usando outra credencial ({method}), que cobra à parte da assinatura."
     )
+
+
+def login_claude_code(cancel_requested: CancellationCheck) -> bool:
+    """Abre o login do próprio Claude Code e espera a pessoa entrar na conta.
+
+    A tela e a credencial são do Claude Code; o Adaptbook só espera ele terminar.
+
+    Exemplo: ``login_claude_code(cancel_event.is_set)``.
+    """
+
+    executable = _installed()
+    if not _finished_login(_open_login(executable), cancel_requested):
+        return False
+    if _login_method(executable) not in _SUBSCRIPTION_LOGINS:
+        raise ModelUnavailableError("O login do Claude não terminou. Clique em Continuar livro.")
+    return True
+
+
+def _open_login(executable: str) -> subprocess.Popen[bytes]:
+    try:
+        return subprocess.Popen(
+            [executable, "auth", "login"],
+            cwd=Path.home(),
+            env=_subscription_environment(os.environ),
+            # Janela visível: se o navegador não voltar sozinho, o código é colado nela.
+            creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        )
+    except OSError as error:
+        raise ModelUnavailableError(f"Não consegui abrir o Claude Code: {error}") from error
+
+
+def _finished_login(process: subprocess.Popen[bytes], cancel_requested: CancellationCheck) -> bool:
+    deadline = time.monotonic() + _LOGIN_TIMEOUT_SECONDS
+    while process.poll() is None:
+        if cancel_requested():
+            process.terminate()
+            return False
+        if time.monotonic() >= deadline:
+            process.terminate()
+            break
+        time.sleep(_LOGIN_CHECK_SECONDS)
+    return True
+
+
+def _installed() -> str:
+    executable = find_claude_code()
+    if executable is None:
+        raise ModelUnavailableError("Não achei o Claude Code neste computador.")
+    return executable
+
+
+def _login_method(executable: str) -> object:
+    finished = _run([executable, "auth", "status"], "", Path.home(), _STATUS_TIMEOUT_SECONDS)
+    return _json(finished.output).get("authMethod")
 
 
 def find_claude_code() -> str | None:
@@ -184,6 +243,8 @@ def _call_error(reply: Mapping[str, Any], usage: ModelUsage) -> ModelCallError:
     status, detail = reply.get("api_error_status"), str(reply["result"]).strip()
     if status == _TOO_MANY_REQUESTS or "hit your" in detail.casefold():
         return ModelUnavailableError(f"{USAGE_LIMIT} ({detail})", usage)
+    if status == _UNAUTHORIZED or reply.get("api_error") == "no_credential":
+        return ModelUnavailableError(f"{LOGIN_REQUIRED} ({detail})", usage)
     if status in _REQUEST_ERRORS:
         return ModelResponseError(f"O Claude não aceitou o pedido: {detail}", usage)
     return ModelUnavailableError(f"O Claude Code devolveu um erro: {detail}", usage)

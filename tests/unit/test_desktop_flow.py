@@ -22,6 +22,7 @@ from test_desktop_application import (
 
 from adaptbook.adaptation.automatic import AutomaticAdaptation
 from adaptbook.adaptation.model_port import (
+    LOGIN_REQUIRED,
     USAGE_LIMIT,
     AdaptationModel,
     ModelReply,
@@ -72,6 +73,9 @@ class _Setup:
 
     def __init__(self, root: tk.Tk, tmp_path: Path, model: _FakeModel | None) -> None:
         self.model = model
+        self.logged_in = True
+        self.login_works = True
+        self.logins = 0
         self.opener = FakeWorkspaceOpener()
         self.notifier = FakeUserNotifier()
         self.recent = FakeRecentBooks()
@@ -87,11 +91,18 @@ class _Setup:
             notifier=self.notifier,
             runner=self.runner,
             folder_selector=FakeFolderSelector(tmp_path),
-            automatic=AutomaticAdaptation(self._connect),
+            automatic=AutomaticAdaptation(self._connect, self._login),
             recent_books=self.recent,
         )
 
+    def _login(self, _cancel_requested: CancellationCheck) -> bool:
+        self.logins += 1
+        self.logged_in = self.login_works
+        return self.login_works
+
     def _connect(self, _settings: ModelSettings) -> AdaptationModel:
+        if not self.logged_in:
+            raise ModelUnavailableError(f"{LOGIN_REQUIRED}.")
         if self.model is None:
             raise ModelUnavailableError("Não achei o Claude Code neste computador.")
         return self.model
@@ -307,3 +318,31 @@ def test_folder_with_many_books_fills_the_list(root: tk.Tk, tmp_path: Path) -> N
 
     assert "Achei 2 livros" in setup.app.status_message
     assert setup.app.recent_names == ("Livro", "Outro livro")
+
+
+def test_missing_login_opens_it_and_goes_on(root: tk.Tk, tmp_path: Path) -> None:
+    """Sem login, a janela abre o do Claude e termina o livro sem outro clique."""
+
+    model = _FakeModel()
+    setup = _Setup(root, tmp_path, model)
+    setup.logged_in = False
+
+    setup.app.adapt_book()
+
+    assert setup.logins == 1
+    assert len(model.calls) == _DEPENDENT
+    assert setup.app.step_message == "Etapa 4 de 5 concluída: Adaptações."
+
+
+def test_cancelled_login_keeps_the_book(root: tk.Tk, tmp_path: Path) -> None:
+    """Desistir do login não perde nada, e continuar abre o login de novo."""
+
+    setup = _Setup(root, tmp_path, _FakeModel())
+    setup.logged_in = setup.login_works = False
+
+    setup.app.adapt_book()
+    assert setup.app.step_message == "Etapa 4 de 5: login cancelado."
+    assert not setup.app.is_busy
+    setup.app.flow.start()
+
+    assert setup.logins == 2

@@ -162,6 +162,9 @@ class AutomaticWork(Protocol):
     ) -> AutomaticResult:
         """Confere só as folhas novas da pasta ``respostas``."""
 
+    def login(self, cancel_requested: CancellationCheck) -> bool:
+        """Abre o login do Claude e espera; ``False`` se a pessoa cancelar."""
+
 
 class RecentBookStore(Protocol):
     """Define a lista de livros abertos há pouco.

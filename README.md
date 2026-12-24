@@ -19,8 +19,9 @@ para a qualquer momento e **Continuar livro** retoma do ponto em que parou, sem
 refazer o que está pronto. Os livros abertos ficam na lista **Seus livros**.
 
 As folhas são escritas pelo Claude Code instalado no seu computador, com a sua
-assinatura, sem chave de API. Instale o [Claude Code](https://code.claude.com/docs/en/setup),
-rode `claude` uma vez no terminal e entre com a sua conta. O uso conta nos limites
+assinatura, sem chave de API. Instale o [Claude Code](https://code.claude.com/docs/en/setup).
+Se faltar o login, o Adaptbook abre o do próprio Claude Code no navegador e
+continua o livro depois que você entrar. O uso conta nos limites
 do plano. No limite, o Adaptbook guarda o que está pronto e tenta de novo a cada
 30 minutos com a janela aberta. Sem o Claude Code, ele deixa os pedidos em
 `04_adaptacao/pedidos` e importa sozinho as respostas que aparecerem em

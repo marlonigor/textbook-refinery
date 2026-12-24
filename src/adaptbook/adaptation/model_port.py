@@ -12,6 +12,8 @@ from adaptbook.adaptation.request import AdaptationRequest
 
 # Começo do motivo de parada quando a assinatura chega ao limite de uso.
 USAGE_LIMIT = "limite de uso da sua assinatura atingido"
+# Começo do motivo quando falta entrar na conta; a janela abre o login sozinha.
+LOGIN_REQUIRED = "o Claude Code está sem login"
 
 
 class ModelCallError(Exception):

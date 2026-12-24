@@ -10,6 +10,7 @@ import pytest
 from adaptation_fixtures import activity, page, words_line
 
 from adaptbook.adaptation.model_port import (
+    LOGIN_REQUIRED,
     USAGE_LIMIT,
     ModelRefusalError,
     ModelResponseError,
@@ -18,7 +19,11 @@ from adaptbook.adaptation.model_port import (
 from adaptbook.adaptation.request import AdaptationRequest, RequestContext, build_request
 from adaptbook.configuration import BookSettings, ModelSettings
 from adaptbook.providers import claude_code
-from adaptbook.providers.claude_code import ClaudeCodeModel, connect_claude_code
+from adaptbook.providers.claude_code import (
+    ClaudeCodeModel,
+    connect_claude_code,
+    login_claude_code,
+)
 
 _SHEET = {
     "titulo": "Folha",
@@ -84,9 +89,9 @@ def test_sends_activity_with_subscription_and_no_tools(monkeypatch: pytest.Monke
 @pytest.mark.parametrize(
     ("status", "expected"),
     [
-        ({"authMethod": "none"}, "sem login"),
+        ({"authMethod": "none"}, LOGIN_REQUIRED),
         ({"authMethod": "api_key_helper"}, "cobra à parte"),
-        ("lixo", "sem login"),
+        ("lixo", "Não consegui conferir"),
         (OSError("bloqueado"), "Não consegui abrir"),
     ],
 )
@@ -118,7 +123,12 @@ def test_says_when_claude_code_is_missing(monkeypatch: pytest.MonkeyPatch) -> No
             ModelUnavailableError,
             USAGE_LIMIT,
         ),
-        (_reply(is_error=True, result="Not logged in"), ModelUnavailableError, "Not logged in"),
+        (
+            _reply(is_error=True, api_error="no_credential", result="Not logged in"),
+            ModelUnavailableError,
+            LOGIN_REQUIRED,
+        ),
+        (_reply(is_error=True, api_error_status=500, result="caiu"), ModelUnavailableError, "caiu"),
         (
             _reply(is_error=True, api_error_status=400, result="too long"),
             ModelResponseError,
@@ -139,3 +149,54 @@ def test_translates_failures(
 
     with pytest.raises(error, match=message):
         ClaudeCodeModel("claude", ModelSettings()).adapt(_request(), None)
+
+
+class _Login:
+    """Processo de login que termina depois de algumas conferências."""
+
+    def __init__(self, checks: int) -> None:
+        self.checks = checks
+        self.terminated = False
+
+    def poll(self) -> int | None:
+        self.checks -= 1
+        return 0 if self.checks < 0 else None
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+
+def _open_login(monkeypatch: pytest.MonkeyPatch, checks: int) -> tuple[_Login, list[list[str]]]:
+    login, commands = _Login(checks), list[list[str]]()
+
+    def popen(command: list[str], **_options: Any) -> _Login:
+        commands.append(command)
+        return login
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(claude_code, "_LOGIN_CHECK_SECONDS", 0)
+    return login, commands
+
+
+def test_opens_official_login_and_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O login é o do próprio Claude Code, e só vale se a assinatura entrou."""
+
+    _Claude(monkeypatch, {"authMethod": "claude.ai"}, {"authMethod": "none"})
+    _, commands = _open_login(monkeypatch, checks=2)
+
+    assert login_claude_code(lambda: False)
+    with pytest.raises(ModelUnavailableError, match="não terminou"):
+        login_claude_code(lambda: False)
+
+    assert commands[0] == ["claude", "auth", "login"]
+
+
+def test_login_stops_on_cancel_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    _Claude(monkeypatch, {"authMethod": "none"})
+    login, _ = _open_login(monkeypatch, checks=99)
+
+    assert not login_claude_code(lambda: True)
+    assert login.terminated
+    monkeypatch.setattr(claude_code, "_LOGIN_TIMEOUT_SECONDS", 0)
+    with pytest.raises(ModelUnavailableError, match="não terminou"):
+        login_claude_code(lambda: False)
