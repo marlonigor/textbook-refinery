@@ -164,7 +164,7 @@ def test_one_click_goes_from_pdf_to_sheets(root: tk.Tk, tmp_path: Path) -> None:
     assert len(model.calls) == _DEPENDENT
     assert setup.app.step_message == "Etapa 5 de 5 concluída: PDF final."
     assert f"e {_DEPENDENT} atividades adaptadas" in setup.app.status_message
-    assert "em dúvida ficaram marcadas" in setup.app.status_message
+    assert "em dúvida: escolha adaptar ou manter" in setup.app.status_message
     assert setup.opener.opened_paths == [_book(setup)]
     assert setup.notifier.messages == []
 

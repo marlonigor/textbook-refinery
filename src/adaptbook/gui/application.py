@@ -8,12 +8,17 @@ from tkinter import ttk
 from adaptbook.audit.generation import AuditCancelledError
 from adaptbook.final_book.generation import final_book_path
 from adaptbook.gui.actions import ActionBar, ActionCommands, RecentBooksList
-from adaptbook.gui.adaptation_panel import AdaptationPanel, adaptation_preview_path
-from adaptbook.gui.artifacts import audit_path, audit_summary, page_map_path, review_sheet_path
+from adaptbook.gui.adaptation_panel import AdaptationPanel
+from adaptbook.gui.artifacts import (
+    audit_summary,
+    page_map_path,
+    review_sheet_path,
+    saved_progress,
+)
 from adaptbook.gui.book_step import FinalBookStep
 from adaptbook.gui.errors import EXPECTED_ERRORS
 from adaptbook.gui.flow import AutomaticFlow
-from adaptbook.gui.layout import build_feedback, build_heading, build_steps
+from adaptbook.gui.layout import ScrollArea, build_feedback, build_heading, build_steps
 from adaptbook.gui.ports import DesktopApplicationDependencies, LongStep
 from adaptbook.gui.theme import apply_theme
 from adaptbook.page_map.generation import PageMapCancelledError
@@ -36,7 +41,6 @@ class AdaptbookDesktopApplication:
         self._status = tk.StringVar(value="Selecione o PDF de um livro ou abra um livro iniciado.")
         self._step_message = tk.StringVar(value="Etapa 1 de 5: selecione o livro.")
         self._workspace = tk.StringVar(value="Nenhuma área de trabalho aberta.")
-        self._progress = tk.DoubleVar(value=0.0)
         self._book_workspace: BookWorkspace | None = None
         self._cancel_event = threading.Event()
         self._busy = False
@@ -93,7 +97,7 @@ class AdaptbookDesktopApplication:
     def progress_percent(self) -> float:
         """Expõe o valor da barra de progresso do mapa, de 0 a 100."""
 
-        return self._progress.get()
+        return self._progress.percent
 
     @property
     def is_busy(self) -> bool:
@@ -270,7 +274,7 @@ class AdaptbookDesktopApplication:
 
         self._cancel_event.clear()
         self._set_busy(True)
-        self._progress.set(0.0)
+        self._progress.wait()
         self._step_message.set(step.step_message)
         self._status.set(step.status)
         creator = step.creator
@@ -317,14 +321,14 @@ class AdaptbookDesktopApplication:
         Exemplo: ``application.report_error("Falhou.", error)``.
         """
 
+        if self._busy:
+            self._progress.set(0.0)
+            self._step_message.set("Parei nesta etapa. O que já estava pronto continua salvo.")
         self._set_busy(False)
         self._show_error(status, error)
 
     def _build_layout(self) -> None:
-        body = ttk.Frame(self._root, style="Body.TFrame", padding=32)
-        body.grid(sticky="nsew")
-        self._root.columnconfigure(0, weight=1)
-        self._root.rowconfigure(0, weight=1)
+        body = ScrollArea(self._root).body
         body.columnconfigure(1, weight=1)
         steps, self._step_labels = build_steps(body, _STEP_NAMES)
         self._recent_list = RecentBooksList(steps, self.open_book)
@@ -333,9 +337,7 @@ class AdaptbookDesktopApplication:
         panel.columnconfigure(0, weight=1)
         build_heading(panel)
         self._actions = self._build_actions(panel)
-        self._progress_bar = build_feedback(
-            panel, self._progress, (self._step_message, self._status), self._workspace
-        )
+        self._progress = build_feedback(panel, (self._step_message, self._status), self._workspace)
         if (adaptation := self._dependencies.adaptation) is not None:
             opener = self._dependencies.opener
             self._adaptation = AdaptationPanel(self, adaptation, opener, panel, self.book)
@@ -384,14 +386,13 @@ class AdaptbookDesktopApplication:
         self._show_recent_books()
         self._progress.set(0.0)
         self._actions.show_book()
-        self._progress_bar.grid()
+        self._progress.show()
         if self._adaptation is not None:
             self._adaptation.hide()
-        self._workspace.set(str(workspace.root))
         self._status.set(f"{message} {self._restore_progress(workspace)}".strip())
 
     def _restore_progress(self, workspace: BookWorkspace) -> str:
-        completed, message = self._saved_progress(workspace)
+        completed, message = saved_progress(workspace)
         if completed >= 3:  # noqa: PLR2004
             self._show_audit_buttons()
         elif completed == 2:  # noqa: PLR2004
@@ -399,17 +400,6 @@ class AdaptbookDesktopApplication:
         self._mark_steps_completed(completed)
         self._progress.set(100.0 if completed > 1 else 0.0)
         return message
-
-    def _saved_progress(self, workspace: BookWorkspace) -> tuple[int, str]:
-        if self._adaptation is not None and final_book_path(workspace).is_file():
-            return 5, "O livro adaptado já existe. Continuar livro atualiza com a sua revisão."
-        if self._adaptation is not None and adaptation_preview_path(workspace).is_file():
-            return 4, "Há adaptações feitas; abra a prévia ou continue adaptando."
-        if audit_path(workspace).is_file():
-            return 3, "A auditoria já existe; abra a planilha ou audite de novo."
-        if page_map_path(workspace).is_file():
-            return 2, "O mapa de páginas já existe; gere de novo se quiser."
-        return 1, ""
 
     def _show_audit_buttons(self) -> None:
         self._actions.show_sheet()
@@ -424,6 +414,10 @@ class AdaptbookDesktopApplication:
                 text=text, style="CompletedStep.TLabel" if done else "UpcomingStep.TLabel"
             )
         self._step_message.set(f"Etapa {completed} de 5 concluída: {_STEP_NAMES[completed - 1]}.")
+        if self._book_workspace is not None:
+            finished = completed == len(_STEP_NAMES)
+            book = self._book_workspace
+            self._workspace.set(str(final_book_path(book) if finished else book.root))
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -439,12 +433,11 @@ class AdaptbookDesktopApplication:
             return
         self._step_message.set(f"Etapa 2 de 5: mapeando página {current_page} de {total_pages}.")
 
-    def _show_page_map_success(self, output_path: Path) -> None:
+    def _show_page_map_success(self, _output_path: Path) -> None:
         self._set_busy(False)
         self._mark_steps_completed(2)
         self._progress.set(100.0)
         self._status.set("Mapa de páginas criado. Próxima etapa: auditar as dependências do livro.")
-        self._workspace.set(str(output_path))
         self._actions.show_audit()
         self.flow.advance()
 
@@ -457,7 +450,6 @@ class AdaptbookDesktopApplication:
         self._mark_steps_completed(3)
         self._progress.set(100.0)
         self._status.set(f"Auditoria criada. {audit_summary(output_path)}")
-        self._workspace.set(str(output_path))
         self._show_audit_buttons()
         self.flow.advance()
 
@@ -485,10 +477,11 @@ class AdaptbookDesktopApplication:
         self._show_error("Não foi possível gerar o mapa de páginas.", error)
 
     def _show_error(self, status: str, error: Exception) -> None:
-        self._status.set(status)
         message = (
             str(error)
             if isinstance(error, EXPECTED_ERRORS)
             else f"Erro inesperado ({type(error).__name__}): {error}. Tente de novo."
         )
+        # O motivo fica na tela depois que a caixa fecha.
+        self._status.set(f"{status} {message}")
         self._dependencies.notifier.show_error("Adaptbook", message)

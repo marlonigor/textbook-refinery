@@ -201,7 +201,7 @@ def test_shows_error_for_invalid_selection(root: tk.Tk, tmp_path: Path) -> None:
 
     application.select_pdf()
 
-    assert application.status_message == "Não foi possível criar a área de trabalho."
+    assert application.status_message.startswith("Não foi possível criar a área de trabalho.")
     assert notifier.messages[0][0] == "Adaptbook"
 
 
@@ -292,8 +292,8 @@ def test_reports_invalid_folder_when_resuming(root: tk.Tk, tmp_path: Path) -> No
 
     application.open_existing_workspace()
 
-    assert application.status_message == "Não foi possível abrir a área de trabalho."
-    assert "esperado config.yaml" in notifier.messages[0][1]
+    assert application.status_message.startswith("Não foi possível abrir a área de trabalho.")
+    assert "Não achei um livro iniciado" in notifier.messages[0][1]
 
 
 def test_cancels_page_map_while_it_runs(root: tk.Tk, tmp_path: Path, blank_pdf: PdfFactory) -> None:

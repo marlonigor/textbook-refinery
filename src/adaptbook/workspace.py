@@ -97,7 +97,8 @@ def _validate_source_pdf(source_pdf: Path) -> Path:
         raise WorkspaceValidationError(f"Arquivo inválido: recebido {source_pdf}; esperado um PDF.")
     if not normalized_source.is_file():
         raise WorkspaceValidationError(
-            f"Arquivo inválido: recebido {source_pdf}; esperado um PDF existente."
+            f"Não achei o PDF original em {normalized_source}. Se você moveu ou renomeou o "
+            "arquivo, coloque de volta nesse lugar com o mesmo nome."
         )
     return normalized_source
 
@@ -111,8 +112,8 @@ def _assert_workspace_files(workspace_root: Path) -> None:
     if all(path.exists() for path in expected_paths):
         return
     raise WorkspaceValidationError(
-        f"Área de trabalho inválida: recebido {workspace_root}; "
-        "esperado config.yaml e manifesto.json."
+        f"Não achei um livro iniciado em {workspace_root}. Escolha a pasta onde está o PDF ou "
+        "a pasta trabalho ao lado dele."
     )
 
 

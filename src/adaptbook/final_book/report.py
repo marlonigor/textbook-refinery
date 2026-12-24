@@ -57,12 +57,10 @@ class FinalBookReport(BaseModel):
 
         parts = (
             f"Livro adaptado pronto: as {self.source_pages} páginas originais "
-            f"e {len(self.sheets)} atividades adaptadas.",
+            f"e {counted(len(self.sheets), 'atividade adaptada', 'atividades adaptadas')}.",
             self._drafts_message(),
             f"Sem folha adaptada: {', '.join(self.missing)}." if self.missing else "",
-            f"{len(self.undecided)} atividades em dúvida ficaram marcadas na planilha da auditoria."
-            if self.undecided
-            else "",
+            undecided_message(len(self.undecided)) if self.undecided else "",
             f"Caracteres sem fonte nas folhas: {self.missing_characters}"
             if self.missing_characters
             else "",
@@ -74,9 +72,30 @@ class FinalBookReport(BaseModel):
         if not drafts:
             return ""
         return (
-            f"{drafts} folhas estão como rascunho. Marque aprovar ou refazer na planilha "
-            "de adaptações e clique em Continuar livro."
+            f"{counted(drafts, 'folha está', 'folhas estão')} como rascunho. Marque aprovar ou "
+            "refazer na planilha de adaptações, salve e clique em Continuar livro."
         )
+
+
+def counted(count: int, one: str, many: str) -> str:
+    """Número com o nome no singular ou no plural.
+
+    Exemplo: ``counted(1, "folha pronta", "folhas prontas")``.
+    """
+
+    return f"{count} {one if count == 1 else many}"
+
+
+def undecided_message(count: int) -> str:
+    """Diz quantas atividades ficaram em dúvida e onde decidir.
+
+    Exemplo: ``undecided_message(3)``.
+    """
+
+    return (
+        f"{counted(count, 'atividade', 'atividades')} em dúvida: escolha adaptar ou manter na "
+        "planilha da auditoria, salve e clique em Continuar livro."
+    )
 
 
 def report_path(workspace_root: Path) -> Path:
