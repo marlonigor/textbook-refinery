@@ -83,3 +83,14 @@ volta de US$ 0,08 por atividade com `claude-opus-5-5`.
 Critérios para fechar o marco: custo real dentro da estimativa (até o pior
 caso), pelo menos 80% das folhas aprovadas na primeira rodada e nenhuma folha
 com menção a recurso externo.
+
+## Marco 5 — livro final
+
+Os testes montam o livro sintético inteiro e conferem ordem, texto de cada página
+original, lugar das folhas, links, marcadores, rascunho, relatório e gabarito.
+Cobrem também página girada, cortada e em escala grande, cancelamento, PDF aberto
+em outro programa e conferência reprovada, que mantém o livro anterior.
+
+Com livro real, rode `montar-livro` numa cópia da área e confira: o total de
+páginas originais, o aviso sem cobrir texto, a folha certa depois da página certa
+e o gabarito no fim.

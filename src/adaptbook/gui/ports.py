@@ -223,5 +223,6 @@ class DesktopApplicationDependencies:
     audit_creator: PageMapCreator
     runner: BackgroundRunner
     automatic: AutomaticWork
+    book_creator: PageMapCreator
     recent_books: RecentBookStore
     adaptation: AdaptationDependencies | None = None
