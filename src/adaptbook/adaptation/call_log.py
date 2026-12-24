@@ -10,7 +10,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adaptbook.adaptation.model_port import ModelUsage
+from adaptbook.adaptation.model_port import (
+    ModelCallError,
+    ModelCancelledError,
+    ModelRefusalError,
+    ModelUnavailableError,
+    ModelUsage,
+)
 
 CALL_LOG = Path("logs") / "modelo.jsonl"
 Clock = Callable[[], datetime]
@@ -59,6 +65,21 @@ class CallLog:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as log:
                 log.write(line)
+
+
+def error_kind(error: ModelCallError) -> str:
+    """Nome curto da falha, para o campo ``resultado``.
+
+    Exemplo: ``error_kind(ModelRefusalError("...")) == "recusa"``.
+    """
+
+    # O cancelamento também é um ModelUnavailableError, então vem antes.
+    kinds: tuple[tuple[type[ModelCallError], str], ...] = (
+        (ModelCancelledError, "cancelada"),
+        (ModelUnavailableError, "sem_provedor"),
+        (ModelRefusalError, "recusa"),
+    )
+    return next((name for kind, name in kinds if isinstance(error, kind)), "fora_do_contrato")
 
 
 def _usage_fields(usage: ModelUsage | None) -> dict[str, object]:

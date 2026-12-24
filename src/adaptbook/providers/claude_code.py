@@ -25,6 +25,7 @@ from adaptbook.adaptation.model_port import (
     ModelResponseError,
     ModelUnavailableError,
     ModelUsage,
+    TextReply,
 )
 from adaptbook.adaptation.models import AdaptedSheet
 from adaptbook.adaptation.prompt import RESPONSE_SCHEMA, SYSTEM_PROMPT, user_message
@@ -174,13 +175,14 @@ class ClaudeCodeText:
 
         self._cancel_requested = cancel_requested
 
-    def ask(self, system_prompt: str, message: str) -> str:
-        """Envia a pergunta pela entrada padrão e devolve o texto da resposta.
+    def ask(self, system_prompt: str, message: str) -> TextReply:
+        """Envia a pergunta pela entrada padrão e devolve o texto e os tokens gastos.
 
-        Exemplo: ``model.ask(system_prompt, message)``.
+        Exemplo: ``model.ask(system_prompt, message).text``.
         """
 
-        return str(self.reply(system_prompt, message)[0].get("result", ""))
+        reply, usage = self.reply(system_prompt, message)
+        return TextReply(str(reply.get("result", "")), usage)
 
     def reply(self, system_prompt: str, message: str) -> tuple[dict[str, Any], ModelUsage]:
         """Como ``ask``, com todos os campos da resposta e os tokens gastos.

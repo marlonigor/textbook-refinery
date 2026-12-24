@@ -21,6 +21,8 @@ O Adaptbook precisa servir a qualquer livro didático dos seis idiomas do MVP, c
 9. **Só os idiomas do MVP.** Outra língua não entra no `config.yaml`, e livro escaneado depende dos seis idiomas do OCR (ADR-0012).
 
 10. **Letras espaçadas.** O mapa junta "A c t i v i d a d 1 7" em "Actividad 17", porque o PDF entrega cada letra como uma palavra. Listas em ordem alfabética, como "A B C D E", ficam como estão.
+11. **Aprender soma, não troca.** Livro que abre atividade por instrução em destaque continua assim depois de aprender títulos. Um termo novo é recusado se apaga mais de 5% das atividades já achadas no livro inteiro, mesmo com ganho na amostra. Título sem número só entra se abre atividade em pelo menos dois terços das vezes na amostra.
+12. **Chamadas registradas.** Cada chamada da leitura vai para `logs/modelo.jsonl` como `leitura-da-amostra`, sem texto do livro.
 
 Nenhuma regra cita título ou editora de um livro específico.
 
@@ -37,6 +39,8 @@ Teste de 24/12/2026 com livros abertos. No teste, uma sessão do Claude leu a am
 | Alemão A1, títulos "● 1.18 Homework" | 123 | 0 | 233 | 0% | 91% |
 
 No primeiro livro, o ganho vem das letras espaçadas, sem regra aprendida. Esse ajuste e o da lista numerada nasceram destes testes, então o acerto dos livros 1 e 4 não é de livro inédito. No segundo livro, o resto do erro vem de explicações com o mesmo formato dos exercícios, como "B. Información extra". No alemão, os títulos de gramática também entram na conta.
+
+Os itens 11 e 12 vêm do teste no Windows com o `claude -p` real. Em "Yo puedo", a primeira versão subiu o acerto na amostra de 33% para 63% e perdeu 24 atividades fora dela, quase todas de vídeo. Uma amostra com 10 atividades não enxerga essa perda.
 
 ## Consequências
 

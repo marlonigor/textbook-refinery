@@ -26,6 +26,8 @@ _MIN_PRECISION = 0.75
 _MIN_EXAMPLES = 2
 # Troca as regras comuns só com ganho claro na amostra, não por uma linha.
 _MIN_GAIN = 0.05
+# Termo aprendido soma atividades; se apaga mais que isso das já achadas, fica de fora.
+_MAX_LOST = 0.05
 
 Openings = Mapping[int, tuple[int, ...]]
 
@@ -81,16 +83,57 @@ def _options(
     plain: tuple[MappedPage, ...], extended: tuple[MappedPage, ...], openings: Openings
 ) -> list[Choice]:
     height = body_height(plain)
+    keeps_book = _keeps_known(plain, extended)
     plain, extended = (_sampled(pages, openings) for pages in (plain, extended))
     before = score(plain, openings)
     options = [Choice(False, (), False, before, before)]
     rules = learn_rules(plain, openings, height)
-    for terms, pages in ((False, plain), (True, extended)):
+    sources = ((False, plain), (True, extended)) if keeps_book else ((False, plain),)
+    for terms, pages in sources:
         options.append(Choice(terms, (), False, before, score(pages, openings)))
         for only_rules in (False, True) if rules else ():
+            if only_rules and _loses_right(
+                plain, apply_rules(pages, rules, True, height), openings
+            ):
+                continue
             hits = _unseen_score(pages, openings, only_rules, height)
             options.append(Choice(terms, rules, only_rules, before, hits))
     return options
+
+
+def _keeps_known(plain: tuple[MappedPage, ...], other: tuple[MappedPage, ...]) -> bool:
+    """O livro inteiro mostra a perda que a amostra pequena não vê."""
+
+    known = lost = 0
+    for before, after in zip(plain, other, strict=True):
+        openings = marker_lines(before)
+        known += len(openings)
+        lost += len(_lost(openings, after))
+    return lost <= _MAX_LOST * known
+
+
+def _loses_right(
+    plain: tuple[MappedPage, ...], other: tuple[MappedPage, ...], openings: Openings
+) -> bool:
+    return any(
+        near_any(line, openings[before.number])
+        for before, after in zip(plain, other, strict=True)
+        for line in _lost(marker_lines(before), after)
+    )
+
+
+def _lost(openings: tuple[int, ...], page: MappedPage) -> list[int]:
+    found = marker_lines(page)
+    return [line for line in openings if not near_any(line, found)]
+
+
+def near_any(line: int, others: Iterable[int]) -> bool:
+    """Diz se a linha é uma das outras, com folga de uma linha.
+
+    Exemplo: ``near_any(4, (5, 19))``.
+    """
+
+    return any(abs(line - other) <= NEARBY_LINES for other in others)
 
 
 def score(pages: Iterable[MappedPage], openings: Openings) -> float:

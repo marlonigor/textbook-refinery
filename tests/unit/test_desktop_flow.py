@@ -30,6 +30,7 @@ from adaptbook.adaptation.model_port import (
     ModelReply,
     ModelUnavailableError,
     TextModel,
+    TextReply,
 )
 from adaptbook.adaptation.planning import plan_adaptation
 from adaptbook.adaptation.request import AdaptationRequest
@@ -62,11 +63,12 @@ class _BookReader:
         self.calls = 0
         self._reply = reply
 
-    def ask(self, system_prompt: str, message: str) -> str:
+    def ask(self, system_prompt: str, message: str) -> TextReply:
         self.calls += 1
         numbers = [int(part.split('"')[1]) for part in message.split("<livro pagina=")[1:]]
         pages = [{"pagina": number, "aberturas": []} for number in numbers]
-        return self._reply or json.dumps({"idioma_ensinado": "en", "nivel": "B2", "paginas": pages})
+        answer = {"idioma_ensinado": "en", "nivel": "B2", "paginas": pages}
+        return TextReply(self._reply or json.dumps(answer))
 
 
 class _CountingMapper(PageMapGenerator):
@@ -404,7 +406,7 @@ def test_bad_reading_does_not_stop_the_book(root: tk.Tk, tmp_path: Path) -> None
 
 
 class _CancelledReader(_BookReader):
-    def ask(self, system_prompt: str, message: str) -> str:
+    def ask(self, system_prompt: str, message: str) -> TextReply:
         self.calls += 1
         raise ModelCancelledError("Cancelado pela pessoa.")
 

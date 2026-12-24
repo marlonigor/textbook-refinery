@@ -13,7 +13,13 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from adaptbook.adaptation.model_port import CancellableModel, ModelResponseError, TextModel
+from adaptbook.adaptation.call_log import CallLog, error_kind
+from adaptbook.adaptation.model_port import (
+    CancellableModel,
+    ModelCallError,
+    ModelResponseError,
+    TextModel,
+)
 from adaptbook.adaptation.request import BookExcerpt, render_book_block
 from adaptbook.adaptation.storage import ADAPTATION_FOLDER, RECORDS_FOLDER
 from adaptbook.adaptation.subscription import RESPONSES_FOLDER, strip_fences
@@ -30,9 +36,16 @@ from adaptbook.configuration import (
 )
 from adaptbook.page_map.classification import lines
 from adaptbook.page_map.generation import write_page_map
-from adaptbook.page_map.learning import Choice, Openings, choose, sample_pages
+from adaptbook.page_map.learning import Choice, Openings, choose, near_any, sample_pages
 from adaptbook.page_map.models import MappedPage, PageMapDocument
-from adaptbook.page_map.profile import BookProfile, mark_pages, profile_path, write_profile
+from adaptbook.page_map.profile import (
+    BookProfile,
+    add_instructions,
+    mark_pages,
+    opens_by_instruction,
+    profile_path,
+    write_profile,
+)
 from adaptbook.page_map.reading import load_page_map
 from adaptbook.vocabulary import TermCategory, normalize_term
 from adaptbook.workspace import BookWorkspace
@@ -48,6 +61,10 @@ _MIN_TERM_LETTERS = 2
 _COMMON_SHARE = 0.5
 # Um ícone de áudio pode estar em quase toda página; em todas, é enfeite.
 _COMMON_SYMBOL_SHARE = 0.8
+# "Comprendamos" abre explicação quase sempre; título assim corta o livro no lugar errado.
+_MIN_TITLE_SHARE = 2 / 3
+# Nome da leitura no registro de chamadas, no lugar do id da atividade.
+_LOG_ID = "leitura-da-amostra"
 # Estes termos abrem ou fecham atividade; só entram se a amostra melhorar com eles.
 _OPENING_TERMS = frozenset(
     {
@@ -72,6 +89,7 @@ Aponte em cada página as linhas que ABREM uma atividade:
 leitura com perguntas, projeto.
 - Marque a primeira linha dela: o título ("Exercise 3"), o número ("4") ou, sem título, a \
 primeira linha do enunciado.
+- Título de seção que reúne vários exercícios não conta: marque o enunciado de cada um.
 - Perguntas, itens e lacunas de dentro de uma atividade não abrem outra atividade.
 - Explicação, vocabulário, exemplo, sumário, gabarito, transcrição, cabeçalho e rodapé não \
 abrem atividade.
@@ -132,37 +150,45 @@ def learn_book(workspace: BookWorkspace, model: TextModel) -> BookProfile:
     document = load_page_map(path)
     configuration = read_configuration(workspace.configuration_path)
     book = _Book(workspace, path, document, configuration)
-    readings = _read_samples(model, document.pages)
+    readings = _read_samples(_LoggedModel(model, CallLog(workspace.root)), document.pages)
     if not readings:
-        return _save(book, configuration, {}, Choice(False, (), False, 0, 0))
+        return _save(book, configuration, _profile({}, Choice(False, (), False, 0, 0), False))
     return _apply(book, _joined(readings))
 
 
 def _apply(book: _Book, reading: _Reading) -> BookProfile:
     openings = {page.number: page.openings for page in reading.pages}
     terms = _useful_terms(reading.terms, book.document.pages)
+    terms = _confirmed_titles(terms, openings, book.document.pages)
     resources = {name: found for name, found in terms.items() if name not in _OPENING_TERMS}
     settings = _with_reading(book, reading, resources)
     extended = _with_terms(settings, terms)
-    choice = choose(_marked(book, settings), _marked(book, extended), openings)
-    return _save(book, extended if choice.extended_terms else settings, openings, choice)
+    plain, richer = _marked(book, settings), _marked(book, extended)
+    by_instruction = opens_by_instruction(plain, settings.book.vocabulary())
+    if by_instruction:
+        richer = add_instructions(richer, extended.book.vocabulary())
+    choice = choose(plain, richer, openings)
+    profile = _profile(openings, choice, by_instruction)
+    return _save(book, extended if choice.extended_terms else settings, profile)
 
 
 def _marked(book: _Book, configuration: AdaptbookConfiguration) -> tuple[MappedPage, ...]:
     return mark_pages(book.document.pages, configuration.book.vocabulary())
 
 
-def _save(
-    book: _Book, configuration: AdaptbookConfiguration, openings: Openings, choice: Choice
-) -> BookProfile:
-    profile = BookProfile(
+def _profile(openings: Openings, choice: Choice, by_instruction: bool) -> BookProfile:
+    return BookProfile(
         regras=choice.rules,
         so_regras_do_perfil=choice.only_rules,
+        instrucoes_abrem=by_instruction,
         paginas_amostra=tuple(openings),
         atividades_amostra=sum(map(len, openings.values())),
         acerto_antes=choice.hits_before,
         acerto_depois=choice.hits_after,
     )
+
+
+def _save(book: _Book, configuration: AdaptbookConfiguration, profile: BookProfile) -> BookProfile:
     pages = mark_pages(book.document.pages, configuration.book.vocabulary(), profile)
     if configuration != book.configuration:
         write_configuration(book.workspace.configuration_path, configuration)
@@ -172,7 +198,7 @@ def _save(
     return profile
 
 
-def _read_samples(model: TextModel, pages: tuple[MappedPage, ...]) -> list[_Reading]:
+def _read_samples(model: "_LoggedModel", pages: tuple[MappedPage, ...]) -> list[_Reading]:
     readings: list[_Reading] = []
     seen: set[int] = set()
     for start in _SAMPLE_STARTS:
@@ -194,15 +220,13 @@ def _joined(readings: list[_Reading]) -> _Reading:
     return readings[0].model_copy(update={"pages": pages, "terms": terms})
 
 
-def _read(model: TextModel, sample: tuple[MappedPage, ...]) -> _Reading:
+def _read(model: "_LoggedModel", sample: tuple[MappedPage, ...]) -> _Reading:
     message = "\n\n".join(_numbered(page) for page in sample)
     problem = ""
     for _attempt in range(_ATTEMPTS):
         fix = f"\n\nCorrija a resposta anterior. Motivo: {problem}" if problem else ""
         try:
-            reading = _Reading.model_validate_json(
-                strip_fences(model.ask(SYSTEM_PROMPT, message + fix))
-            )
+            reading = _Reading.model_validate_json(strip_fences(model.ask(message + fix)))
         except ValidationError as error:
             first = error.errors()[0]
             problem = f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
@@ -211,6 +235,22 @@ def _read(model: TextModel, sample: tuple[MappedPage, ...]) -> _Reading:
         if not problem:
             return reading
     raise ModelResponseError(f"Não entendi a leitura da amostra do livro: {problem}")
+
+
+class _LoggedModel:
+    """Faz a pergunta e registra a chamada em ``logs/modelo.jsonl``, sem o texto do livro."""
+
+    def __init__(self, model: TextModel, log: CallLog) -> None:
+        self._model, self._log = model, log
+
+    def ask(self, message: str) -> str:
+        try:
+            reply = self._model.ask(SYSTEM_PROMPT, message)
+        except ModelCallError as error:
+            self._log.record(_LOG_ID, message, error.usage, error_kind(error))
+            raise
+        self._log.record(_LOG_ID, message, reply.usage, "ok")
+        return reply.text
 
 
 def _missing(reading: _Reading, sample: tuple[MappedPage, ...]) -> str:
@@ -246,6 +286,27 @@ def _useful_terms(
             ]
         )
     }
+
+
+def _confirmed_titles(
+    terms: Mapping[TermCategory, list[str]], openings: Openings, pages: tuple[MappedPage, ...]
+) -> dict[TermCategory, list[str]]:
+    """Tira o título sem número que, na amostra, abre mais explicação do que atividade."""
+
+    sampled = [page for page in pages if page.number in openings]
+    rows = [
+        (f"{_plain(' '.join(word.text for word in line))} ", near_any(index, openings[page.number]))
+        for page in sampled
+        for index, line in enumerate(lines(page.words))
+    ]
+    titles = terms.get(TermCategory.UNNUMBERED_ACTIVITY, [])
+    kept = [term for term in titles if _opens_activities(term, rows)]
+    return {**terms, TermCategory.UNNUMBERED_ACTIVITY: kept}
+
+
+def _opens_activities(term: str, rows: list[tuple[str, bool]]) -> bool:
+    found = [opens for text, opens in rows if text.startswith(f"{_plain(term)} ")]
+    return bool(found) and sum(found) >= _MIN_TITLE_SHARE * len(found)
 
 
 def _is_useful(term: str, category: TermCategory, texts: list[str]) -> bool:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from adaptbook.adaptation.model_port import ModelResponseError
+from adaptbook.adaptation.model_port import ModelResponseError, ModelUsage, TextReply
 from adaptbook.audit.quality import detection_warning
 from adaptbook.configuration import read_configuration
 from adaptbook.page_map.book_reading import BookLearner, learn_book
@@ -98,12 +98,12 @@ class _Reader:
         self.broken = list(broken)
         self.messages: list[str] = []
 
-    def ask(self, system_prompt: str, message: str) -> str:
+    def ask(self, system_prompt: str, message: str) -> TextReply:
         self.messages.append(message)
         if self.broken:
-            return self.broken.pop(0)
+            return TextReply(self.broken.pop(0))
         numbers = [int(part.split('"')[1]) for part in message.split("<livro pagina=")[1:]]
-        return json.dumps(
+        answer = json.dumps(
             {
                 "idioma_ensinado": self.style.language or None,
                 "nivel": "B1",
@@ -112,6 +112,7 @@ class _Reader:
             },
             ensure_ascii=False,
         )
+        return TextReply(answer, ModelUsage("assinatura", 900, 80, 0.0))
 
 
 @pytest.fixture
@@ -198,6 +199,22 @@ def test_wrong_answer_is_asked_again_and_then_dropped(workspace: BookWorkspace) 
     reader = _Reader(truth, style, "desculpe")
     learn_book(workspace, reader)
     assert "Corrija a resposta anterior" in reader.messages[1]
+
+
+def test_reading_is_logged_without_book_text(workspace: BookWorkspace) -> None:
+    """Cada chamada da leitura fica em logs/modelo.jsonl, também a que falha."""
+
+    style = _BOOKS["reto"]
+    pages, truth = _book(style)
+    _write(workspace, pages)
+
+    learn_book(workspace, _Reader(truth, style, "não é JSON"))
+
+    text = (workspace.root / "logs" / "modelo.jsonl").read_text(encoding="utf-8")
+    calls = [json.loads(line) for line in text.splitlines()]
+    assert [call["atividade"] for call in calls] == ["leitura-da-amostra"] * 2
+    assert calls[1]["tokens_entrada"] == 900
+    assert "Debatid" not in text
 
 
 def test_reads_symbols_and_numbered_bullets(workspace: BookWorkspace) -> None:

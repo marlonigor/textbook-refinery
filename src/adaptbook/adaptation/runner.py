@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from adaptbook.adaptation.budget import Budget
-from adaptbook.adaptation.call_log import CallLog
+from adaptbook.adaptation.call_log import CallLog, error_kind
 from adaptbook.adaptation.estimate import WORST_CASE_ATTEMPTS, estimate_requests
 from adaptbook.adaptation.model_port import (
     AdaptationModel,
@@ -148,14 +148,13 @@ class AdaptationRunner:
         try:
             reply = self._model.adapt(item.request, feedback)
         except ModelUnavailableError as error:
-            kind = "cancelada" if isinstance(error, ModelCancelledError) else "sem_provedor"
-            self._log.record(item.request.activity_id, message, None, kind)
+            self._log.record(item.request.activity_id, message, None, error_kind(error))
             raise
         except ModelCallError as error:
             attempts.refused = isinstance(error, ModelRefusalError)
             attempts.spent += 0.0 if error.usage is None else error.usage.usd
             attempts.problem = str(error)
-            self._log.record(item.request.activity_id, message, error.usage, _error_kind(error))
+            self._log.record(item.request.activity_id, message, error.usage, error_kind(error))
             return
         attempts.spent += reply.usage.usd
         self._check(item, reply, message, attempts)
@@ -216,10 +215,6 @@ class _Job:
             spent = error.spent
         self.budget.settle(reserve, spent)
         return outcome
-
-
-def _error_kind(error: ModelCallError) -> str:
-    return "recusa" if isinstance(error, ModelRefusalError) else "fora_do_contrato"
 
 
 def reviewer_feedback(previous: AdaptationRecord | None) -> str | None:

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from adaptbook.file_storage import write_text_atomically
 from adaptbook.page_map.book_markers import drop_running_titles, finish_markers
 from adaptbook.page_map.classification import classify_page, lines
+from adaptbook.page_map.instructions import instruction_pages
 from adaptbook.page_map.models import (
     MappedPage,
     MarkerType,
@@ -84,6 +85,7 @@ class BookProfile(BaseModel):
     schema_version: Literal[1] = Field(default=1, alias="versao_esquema")
     rules: tuple[LineRule, ...] = Field(default=(), alias="regras")
     only_rules: bool = Field(default=False, alias="so_regras_do_perfil")
+    keeps_instructions: bool = Field(default=False, alias="instrucoes_abrem")
     sampled_pages: tuple[int, ...] = Field(alias="paginas_amostra")
     sampled_activities: int = Field(ge=0, alias="atividades_amostra")
     hits_before: float = Field(ge=0, le=1, alias="acerto_antes")
@@ -136,7 +138,36 @@ def mark_pages(
     )
     if profile is None:
         return marked
+    if profile.keeps_instructions:
+        marked = add_instructions(marked, vocabulary)
     return apply_rules(marked, profile.rules, profile.only_rules)
+
+
+def opens_by_instruction(pages: tuple[MappedPage, ...], vocabulary: Vocabulary) -> bool:
+    """Diz se as marcações do livro vêm de instruções em destaque.
+
+    Exemplo: ``opens_by_instruction(mark_pages(pages, vocabulary), vocabulary)``.
+    """
+
+    found = instruction_pages(pages, vocabulary)
+    return any(set(page.markers) & set(own.markers) for page, own in zip(pages, found, strict=True))
+
+
+def add_instructions(
+    pages: tuple[MappedPage, ...], vocabulary: Vocabulary
+) -> tuple[MappedPage, ...]:
+    """Soma as instruções em destaque que ainda não abrem atividade.
+
+    Sem isso, os títulos aprendidos passam a ser maioria e apagam as instruções.
+
+    Exemplo: ``add_instructions(pages, settings.vocabulary())``.
+    """
+
+    found = drop_running_titles(instruction_pages(pages, vocabulary))
+    return tuple(
+        dataclasses.replace(page, markers=_joined(page, extra.markers, only_rules=False))
+        for page, extra in zip(pages, found, strict=True)
+    )
 
 
 def apply_rules(
