@@ -14,11 +14,14 @@ from pydantic import (
 )
 
 from adaptbook.errors import WorkspaceValidationError
+from adaptbook.file_storage import write_text_atomically
 from adaptbook.vocabulary import TermCategory, Vocabulary, load_vocabulary
 
 # Idiomas do MVP (escrita latina) em ISO 639-1 e níveis do Quadro Europeu.
 TargetLanguage = Literal["de", "en", "es", "fr", "it", "pt"]
 CefrLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+# Enunciados da folha seguem o idioma em que o livro dá as instruções.
+SAME_AS_BOOK = "igual_ao_livro"
 ModelProvider = Literal["anthropic"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 _LEGACY_MODEL_KEYS = frozenset({"temperatura_deteccao", "temperatura_geracao"})
@@ -38,7 +41,7 @@ class BookSettings(BaseModel):
     )
     level: CefrLevel = Field(default="A2", serialization_alias="nivel", validation_alias="nivel")
     instruction_language: str = Field(
-        default="igual_ao_livro",
+        default=SAME_AS_BOOK,
         serialization_alias="idioma_instrucoes",
         validation_alias="idioma_instrucoes",
     )
@@ -157,3 +160,15 @@ def read_configuration(path: Path) -> AdaptbookConfiguration:
         return AdaptbookConfiguration.model_validate(contents)
     except (OSError, yaml.YAMLError, ValidationError) as error:
         raise WorkspaceValidationError(f"config.yaml inválido em {path}: {error}") from error
+
+
+def write_configuration(path: Path, configuration: AdaptbookConfiguration) -> None:
+    """Grava o ``config.yaml`` de uma vez.
+
+    Exemplo: ``write_configuration(workspace.configuration_path, configuration)``.
+    """
+
+    contents = yaml.safe_dump(
+        configuration.model_dump(by_alias=True), allow_unicode=True, sort_keys=False
+    )
+    write_text_atomically(path, contents)

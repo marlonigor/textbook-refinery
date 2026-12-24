@@ -4,11 +4,17 @@ O domínio só conhece este protocolo. O SDK do provedor fica em
 ``adaptbook.providers``, e os testes usam um modelo falso.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from adaptbook.adaptation.models import AdaptedSheet
 from adaptbook.adaptation.request import AdaptationRequest
+
+# Começo do motivo de parada quando a assinatura chega ao limite de uso.
+USAGE_LIMIT = "limite de uso da sua assinatura atingido"
+# Começo do motivo quando falta entrar na conta; a janela abre o login sozinha.
+LOGIN_REQUIRED = "o Claude Code está sem login"
 
 
 class ModelCallError(Exception):
@@ -42,6 +48,13 @@ class ModelUnavailableError(ModelCallError):
     """Chave ausente ou inválida, rede fora ou provedor indisponível; nada foi gasto.
 
     Exemplo: ``raise ModelUnavailableError("chave não encontrada")``.
+    """
+
+
+class ModelCancelledError(ModelUnavailableError):
+    """A pessoa cancelou com a chamada em andamento; a atividade fica como estava.
+
+    Exemplo: ``raise ModelCancelledError("cancelada pela pessoa")``.
     """
 
 
@@ -79,4 +92,16 @@ class AdaptationModel(Protocol):
 
     def adapt(self, request: AdaptationRequest, feedback: str | None) -> ModelReply:
         """Devolve a folha validada ou levanta ``ModelCallError``."""
+        ...
+
+
+@runtime_checkable
+class CancellableModel(Protocol):
+    """Modelo que consegue largar uma chamada em andamento.
+
+    Exemplo: ``model.cancel_when(cancel_event.is_set)``.
+    """
+
+    def cancel_when(self, cancel_requested: Callable[[], bool]) -> None:
+        """Guarda a consulta que diz se a pessoa cancelou."""
         ...

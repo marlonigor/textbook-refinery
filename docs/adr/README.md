@@ -10,3 +10,4 @@ Cada ADR registra uma decisão aceita e o motivo. A numeração acompanha a orde
 | [0013](0013-contrato-seguro-para-modelos.md) | Contrato seguro para chamadas a modelos | Aceito |
 | [0014](0014-auditoria-local-sem-modelo.md) | Auditoria de dependências local, sem modelo | Aceito |
 | [0015](0015-adaptacao-com-modelo.md) | Adaptação das atividades com modelo | Aceito |
+| [0016](0016-fluxo-automatico-pela-assinatura.md) | Fluxo automático pela assinatura do Claude | Aceito |

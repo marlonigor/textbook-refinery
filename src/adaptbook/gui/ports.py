@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from adaptbook.adaptation.automatic import AutomaticResult
 from adaptbook.adaptation.planning import AdaptationPlan
 from adaptbook.adaptation.runner import ProgressReporter, RunSummary
 from adaptbook.page_map.generation import CancellationCheck, PageMapProgressReporter
@@ -139,6 +140,45 @@ class AdaptationWork(Protocol):
         """Valida as folhas escritas por uma sessão do Claude, sem chamar a API."""
 
 
+class AutomaticWork(Protocol):
+    """Define a etapa 4 sem perguntas, pela assinatura do Claude.
+
+    Exemplo: ``work.run(workspace, progress, cancel_event.is_set)``.
+    """
+
+    def run(
+        self,
+        workspace: BookWorkspace,
+        progress: ProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> AutomaticResult:
+        """Importa o que já existe e adapta o que falta."""
+
+    def import_answers(
+        self,
+        workspace: BookWorkspace,
+        progress: ProgressReporter | None = None,
+        cancel_requested: CancellationCheck | None = None,
+    ) -> AutomaticResult:
+        """Confere só as folhas novas da pasta ``respostas``."""
+
+    def login(self, cancel_requested: CancellationCheck) -> bool:
+        """Abre o login do Claude e espera; ``False`` se a pessoa cancelar."""
+
+
+class RecentBookStore(Protocol):
+    """Define a lista de livros abertos há pouco.
+
+    Exemplo: ``recent.books()``.
+    """
+
+    def books(self) -> tuple[Path, ...]:
+        """Livros que ainda existem, do mais novo para o mais antigo."""
+
+    def add(self, workspace_root: Path) -> None:
+        """Põe o livro no topo da lista."""
+
+
 @dataclass(frozen=True, slots=True)
 class AdaptationDependencies:
     """Integrações da etapa 4 na janela.
@@ -182,4 +222,6 @@ class DesktopApplicationDependencies:
     page_map_creator: PageMapCreator
     audit_creator: PageMapCreator
     runner: BackgroundRunner
+    automatic: AutomaticWork
+    recent_books: RecentBookStore
     adaptation: AdaptationDependencies | None = None

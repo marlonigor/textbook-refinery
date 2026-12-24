@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from adaptbook.adaptation.model_port import ModelReply, ModelResponseError, ModelUsage
 from adaptbook.adaptation.models import AdaptedSheet
@@ -18,13 +19,17 @@ from adaptbook.adaptation.planning import AdaptationPlan
 from adaptbook.adaptation.prompt import RESPONSE_SCHEMA, SYSTEM_PROMPT, user_message
 from adaptbook.adaptation.request import AdaptationRequest
 from adaptbook.adaptation.runner import reviewer_feedback
-from adaptbook.adaptation.storage import ADAPTATION_FOLDER
+from adaptbook.adaptation.storage import ADAPTATION_FOLDER, record_path
 from adaptbook.file_storage import write_text_atomically
+from adaptbook.vocabulary import normalize_term
 
 REQUESTS_FOLDER = "pedidos"
 RESPONSES_FOLDER = "respostas"
 INSTRUCTIONS_FILE = "LEIA-ME.md"
 SUBSCRIPTION_MODEL = "assinatura"
+# O corredor reserva custo de API por atividade; na assinatura nada é cobrado.
+_NO_CEILING_USD = 1000.0
+_MAX_PROBLEMS = 6
 _NO_USAGE = ModelUsage(SUBSCRIPTION_MODEL, 0, 0, 0.0)
 _STEPS = """\
 # Pedidos de adaptação para uma sessão do Claude
@@ -96,8 +101,6 @@ def instructions() -> str:
 def answered_plan(plan: AdaptationPlan) -> AdaptationPlan:
     """Só as atividades do plano que já têm resposta gravada.
 
-    O modo assinatura não gasta, então o gasto anterior não conta para o teto.
-
     Exemplo: ``answered_plan(plan).activities``.
     """
 
@@ -105,7 +108,43 @@ def answered_plan(plan: AdaptationPlan) -> AdaptationPlan:
     answered = tuple(
         item for item in plan.activities if response_path(root, item.request.activity_id).is_file()
     )
-    return replace(plan, activities=answered, spent_usd=0.0)
+    return without_cost(replace(plan, activities=answered))
+
+
+def without_cost(plan: AdaptationPlan) -> AdaptationPlan:
+    """Plano para a assinatura: nem o gasto anterior nem o teto param a rodada.
+
+    Exemplo: ``runner.run(without_cost(plan))``.
+    """
+
+    model = plan.configuration.model.model_copy(update={"cost_ceiling_usd": _NO_CEILING_USD})
+    configuration = plan.configuration.model_copy(update={"model": model})
+    return replace(plan, spent_usd=0.0, configuration=configuration)
+
+
+def new_answers(workspace_root: Path) -> dict[str, int]:
+    """Respostas gravadas depois do último estado da atividade, com a hora de cada uma.
+
+    Uma folha já importada, reprovada ou marcada para refazer tem estado mais novo
+    que o arquivo, então a resposta antiga não volta sozinha.
+
+    Exemplo: ``new_answers(workspace.root)``.
+    """
+
+    folder = workspace_root / ADAPTATION_FOLDER / RESPONSES_FOLDER
+    answers = {path.stem: _modified(path) for path in folder.glob("p*-a*.json")}
+    return {
+        activity: modified
+        for activity, modified in answers.items()
+        if modified > _modified(record_path(workspace_root, activity))
+    }
+
+
+def _modified(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return 0
 
 
 class FileAdaptationModel:
@@ -139,14 +178,53 @@ class FileAdaptationModel:
 
 def _read_sheet(path: Path) -> AdaptedSheet:
     try:
-        return AdaptedSheet.model_validate_json(_strip_fences(path.read_text("utf-8-sig")))
-    except OSError as error:
+        text = path.read_text("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as error:
         raise ModelResponseError(f"Não consegui ler {path.name}: {error}", _NO_USAGE) from error
+    return parse_sheet(text, path.name, _NO_USAGE)
+
+
+def parse_sheet(text: str, source: str, usage: ModelUsage) -> AdaptedSheet:
+    """Valida o JSON de uma folha escrita pelo Claude, com ou sem bloco de código.
+
+    Exemplo: ``parse_sheet(resposta, "p012-a01", usage)``.
+    """
+
+    try:
+        contents = json.loads(_strip_fences(text))
+    except ValueError as error:
+        message = f"Resposta fora do contrato em {source}: não é JSON válido: {error}"
+        raise ModelResponseError(message, usage) from error
+    return check_sheet(contents, source, usage)
+
+
+def check_sheet(contents: object, source: str, usage: ModelUsage) -> AdaptedSheet:
+    """Valida a folha já lida e junta todos os problemas numa mensagem.
+
+    Exemplo: ``check_sheet(reply["structured_output"], "p012-a01", usage)``.
+    """
+
+    try:
+        return AdaptedSheet.model_validate_json(json.dumps(_plain_names(contents)))
     except ValidationError as error:
-        problem = error.errors()[0]
-        where = ".".join(str(part) for part in problem["loc"]) or "resposta"
-        message = f"Resposta fora do contrato em {path.name}: {where}: {problem['msg']}"
-        raise ModelResponseError(message, _NO_USAGE) from error
+        problems = "; ".join(_problem(detail) for detail in error.errors()[:_MAX_PROBLEMS])
+        message = f"Resposta fora do contrato em {source}: {problems}"
+        raise ModelResponseError(message, usage) from error
+
+
+def _problem(detail: ErrorDetails) -> str:
+    where = ".".join(str(part) for part in detail["loc"]) or "resposta"
+    explained = {"missing": "campo obrigatório ausente", "extra_forbidden": "campo desconhecido"}
+    return f"{where}: {explained.get(detail['type'], detail['msg'])}"
+
+
+def _plain_names(contents: object) -> object:
+    # O modelo às vezes corrige a grafia do campo: "instruções" no lugar de "instrucoes".
+    if isinstance(contents, dict):
+        return {normalize_term(str(key)): _plain_names(value) for key, value in contents.items()}
+    if isinstance(contents, list):
+        return [_plain_names(value) for value in contents]
+    return contents
 
 
 def _strip_fences(text: str) -> str:

@@ -37,10 +37,11 @@ class TkWorkspaceFolderSelector:
     """
 
     def select_workspace(self) -> Path | None:
-        """Pede a pasta ``trabalho/<livro>`` criada antes."""
+        """Pede a pasta do livro, a ``trabalho`` ou a que contém as duas."""
 
         selected_folder = filedialog.askdirectory(
-            title="Selecione a pasta trabalho/<livro> criada antes", mustexist=True
+            title="Selecione a pasta do livro (o seletor só mostra pastas, não arquivos)",
+            mustexist=True,
         )
         return Path(selected_folder) if selected_folder else None
 

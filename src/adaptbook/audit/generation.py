@@ -22,7 +22,7 @@ from adaptbook.audit.review import (
     write_review,
 )
 from adaptbook.audit.segmentation import ActivitySegment, leading_segment, segment_page
-from adaptbook.audit.spreadsheet import export_sheet, import_sheet
+from adaptbook.audit.spreadsheet import export_sheet, import_sheet, sheet_defaults
 from adaptbook.audit.transcripts import TranscriptIndex, build_transcript_index, find_transcript
 from adaptbook.configuration import read_configuration
 from adaptbook.file_storage import write_text_atomically
@@ -80,6 +80,25 @@ def import_review(workspace: BookWorkspace) -> Path:
         raise ReviewError(f"Auditoria não encontrada em {audit_path}. Rode o audit antes.")
     document = AuditDocument.model_validate_json(audit_path.read_text(encoding="utf-8"))
     return write_review(folder, import_sheet(folder / REVIEW_SHEET, document))
+
+
+def review_changed(workspace: BookWorkspace) -> bool:
+    """Importa a planilha se a pessoa mudou algo nela; ``True`` pede nova auditoria.
+
+    A planilha sai com decisões padrão preenchidas, e elas não contam como mudança.
+
+    Exemplo: ``if review_changed(workspace): AuditGenerator().generate(workspace)``.
+    """
+
+    folder = workspace.root / AUDIT_FOLDER
+    if not (folder / AUDIT_FILE).is_file() or not (folder / REVIEW_SHEET).is_file():
+        return False
+    document = AuditDocument.model_validate_json((folder / AUDIT_FILE).read_text(encoding="utf-8"))
+    imported = import_sheet(folder / REVIEW_SHEET, document)
+    if imported == sheet_defaults(document, read_review(folder)):
+        return False
+    write_review(folder, imported)
+    return True
 
 
 def _document(

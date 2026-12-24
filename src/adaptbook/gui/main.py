@@ -2,6 +2,7 @@
 
 import tkinter as tk
 
+from adaptbook.adaptation.automatic import AutomaticAdaptation
 from adaptbook.audit.generation import AuditGenerator
 from adaptbook.gui.adapters import (
     ExplorerWorkspaceOpener,
@@ -15,6 +16,8 @@ from adaptbook.gui.adapters import (
 from adaptbook.gui.application import AdaptbookDesktopApplication
 from adaptbook.gui.ports import AdaptationDependencies, DesktopApplicationDependencies
 from adaptbook.page_map.generation import PageMapGenerator
+from adaptbook.providers.claude_code import connect_claude_code, login_claude_code
+from adaptbook.recent_books import RecentBooks, recent_books_path
 from adaptbook.workspace import BookWorkspaceInitializer, BookWorkspaceLoader
 
 
@@ -25,7 +28,11 @@ def run_desktop_application() -> None:
     """
 
     root = tk.Tk()
-    dependencies = DesktopApplicationDependencies(
+    AdaptbookDesktopApplication(root, _dependencies(root)).run()
+
+
+def _dependencies(root: tk.Tk) -> DesktopApplicationDependencies:
+    return DesktopApplicationDependencies(
         initializer=BookWorkspaceInitializer(),
         loader=BookWorkspaceLoader(),
         pdf_selector=TkPdfPathSelector(),
@@ -35,9 +42,10 @@ def run_desktop_application() -> None:
         page_map_creator=PageMapGenerator(),
         audit_creator=AuditGenerator(),
         runner=ThreadBackgroundRunner(root),
+        automatic=AutomaticAdaptation(connect_claude_code, login_claude_code),
+        recent_books=RecentBooks(recent_books_path()),
         adaptation=_adaptation_dependencies(root),
     )
-    AdaptbookDesktopApplication(root, dependencies).run()
 
 
 def _adaptation_dependencies(root: tk.Tk) -> AdaptationDependencies:

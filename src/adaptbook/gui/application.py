@@ -2,26 +2,24 @@
 
 import threading
 import tkinter as tk
-from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
 
 from adaptbook.audit.generation import AuditCancelledError
+from adaptbook.gui.actions import ActionBar, ActionCommands, RecentBooksList
 from adaptbook.gui.adaptation_panel import AdaptationPanel, adaptation_preview_path
 from adaptbook.gui.artifacts import audit_path, audit_summary, page_map_path, review_sheet_path
 from adaptbook.gui.errors import EXPECTED_ERRORS
+from adaptbook.gui.flow import AutomaticFlow
 from adaptbook.gui.layout import build_feedback, build_heading, build_steps
 from adaptbook.gui.ports import DesktopApplicationDependencies, LongStep
 from adaptbook.gui.theme import apply_theme
-from adaptbook.page_map.generation import (
-    PageMapCancelledError,
-)
-from adaptbook.workspace import (
-    BookWorkspace,
-    WorkspaceAlreadyExistsError,
-)
+from adaptbook.page_map.generation import PageMapCancelledError
+from adaptbook.recent_books import find_workspaces
+from adaptbook.workspace import BookWorkspace, WorkspaceAlreadyExistsError
 
 _STEP_NAMES = ("Livro", "Mapa", "Auditoria", "Adaptações", "PDF final")
+_POLL_MS = 5000
 
 
 class AdaptbookDesktopApplication:
@@ -41,7 +39,11 @@ class AdaptbookDesktopApplication:
         self._cancel_event = threading.Event()
         self._busy = False
         self._step_labels: list[ttk.Label] = []
+        self._steps_visible = False
         self._adaptation: AdaptationPanel | None = None
+        self.flow = AutomaticFlow(
+            self, dependencies.automatic, dependencies.opener, self._cancel_event
+        )
         apply_theme(root)
         self._build_layout()
 
@@ -51,7 +53,22 @@ class AdaptbookDesktopApplication:
         Exemplo: ``application.run()``.
         """
 
+        self._root.protocol("WM_DELETE_WINDOW", self.close)
+        self._root.after(_POLL_MS, self._poll)
         self._root.mainloop()
+
+    def close(self) -> None:
+        """Fecha a janela e pede o fim da etapa, para nada seguir rodando escondido.
+
+        Exemplo: ``application.close()``.
+        """
+
+        self._cancel_event.set()
+        self._root.destroy()
+
+    def _poll(self) -> None:
+        self.flow.poll()
+        self._root.after(_POLL_MS, self._poll)
 
     @property
     def status_message(self) -> str:
@@ -95,32 +112,59 @@ class AdaptbookDesktopApplication:
 
         return self._adaptation
 
-    def select_pdf(self) -> None:
-        """Cria a área do PDF escolhido ou reabre a que já existe.
+    @property
+    def recent_names(self) -> tuple[str, ...]:
+        """Livros na lista da coluna de etapas."""
+
+        return self._recent_list.names
+
+    def adapt_book(self) -> None:
+        """Botão principal: pede o PDF e segue sozinho até as folhas.
+
+        Exemplo: ``application.adapt_book()``.
+        """
+
+        if self.select_pdf():
+            self.flow.start()
+
+    def toggle_steps(self) -> None:
+        """Mostra ou esconde os botões de cada etapa.
+
+        Exemplo: ``application.toggle_steps()``.
+        """
+
+        self._steps_visible = not self._steps_visible
+        self._actions.show_steps(self._steps_visible)
+        if self._adaptation is not None:
+            self._adaptation.show_details(self._steps_visible)
+
+    def select_pdf(self) -> bool:
+        """Cria a área do PDF escolhido ou reabre a que já existe; diz se abriu.
 
         Exemplo: ``application.select_pdf()``.
         """
 
         source_pdf = self._dependencies.pdf_selector.select_pdf()
-        if source_pdf is not None and not self._busy:
-            self._create_workspace(source_pdf)
+        if source_pdf is None or self._busy:
+            return False
+        return self._create_workspace(source_pdf)
 
-    def _create_workspace(self, source_pdf: Path) -> None:
+    def _create_workspace(self, source_pdf: Path) -> bool:
         try:
             workspace = self._dependencies.initializer.initialize(source_pdf)
         except WorkspaceAlreadyExistsError as error:
             message = "Este livro já tinha uma área de trabalho. Reabri para você continuar."
-            self._reopen_workspace(error.workspace_root, message)
-            return
+            return self.open_book(error.workspace_root, message)
         except EXPECTED_ERRORS as error:
             self._show_error("Não foi possível criar a área de trabalho.", error)
-            return
+            return False
         self._show_workspace(
             workspace, "Área de trabalho criada. Próxima etapa: mapear as páginas."
         )
+        return True
 
     def open_existing_workspace(self) -> None:
-        """Retoma um livro a partir da pasta ``trabalho/<livro>``.
+        """Retoma um livro a partir da pasta dele, da ``trabalho`` ou da que contém as duas.
 
         Exemplo: ``application.open_existing_workspace()``.
         """
@@ -128,7 +172,14 @@ class AdaptbookDesktopApplication:
         workspace_root = self._dependencies.folder_selector.select_workspace()
         if workspace_root is None or self._busy:
             return
-        self._reopen_workspace(workspace_root, "Livro reaberto. Continue de onde parou.")
+        found = find_workspaces(workspace_root)
+        if len(found) <= 1:
+            self.open_book(found[0] if found else workspace_root)
+            return
+        for book in reversed(found):
+            self._dependencies.recent_books.add(book)
+        self._show_recent_books()
+        self._status.set(f"Achei {len(found)} livros nessa pasta. Escolha um em Seus livros.")
 
     def open_workspace(self) -> None:
         """Abre a área atual no Explorador sem alterar os arquivos do livro.
@@ -207,7 +258,7 @@ class AdaptbookDesktopApplication:
         if not self._busy:
             return
         self._cancel_event.set()
-        self._cancel_button.state(["disabled"])
+        self._actions.disable_cancel()
         self._status.set("Cancelando. O que já terminou fica salvo; o resto não é alterado.")
 
     def start_long_step(self, step: LongStep, workspace: BookWorkspace) -> None:
@@ -274,72 +325,65 @@ class AdaptbookDesktopApplication:
         self._root.columnconfigure(0, weight=1)
         self._root.rowconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
-        self._step_labels = build_steps(body, _STEP_NAMES)
+        steps, self._step_labels = build_steps(body, _STEP_NAMES)
+        self._recent_list = RecentBooksList(steps, self.open_book)
         panel = ttk.Frame(body, style="Surface.TFrame", padding=40)
         panel.grid(row=0, column=1, sticky="nsew")
         panel.columnconfigure(0, weight=1)
         build_heading(panel)
-        self._build_book_actions(panel)
-        self._build_map_actions(panel)
+        self._actions = self._build_actions(panel)
         self._progress_bar = build_feedback(
             panel, self._progress, (self._step_message, self._status), self._workspace
         )
-        adaptation = self._dependencies.adaptation
-        if adaptation is not None:
+        if (adaptation := self._dependencies.adaptation) is not None:
             opener = self._dependencies.opener
             self._adaptation = AdaptationPanel(self, adaptation, opener, panel)
+        self._show_recent_books()
 
-    def _build_book_actions(self, panel: ttk.Frame) -> None:
-        actions = ttk.Frame(panel, style="Surface.TFrame")
-        actions.grid(row=2, sticky="w")
-        self._select_pdf_button = ttk.Button(
-            actions,
-            text="Selecionar PDF do livro",
-            style="Primary.TButton",
-            command=self.select_pdf,
+    def _build_actions(self, panel: ttk.Frame) -> ActionBar:
+        return ActionBar(
+            panel,
+            ActionCommands(
+                adapt_book=self.adapt_book,
+                continue_book=self.flow.start,
+                open_existing=self.open_existing_workspace,
+                cancel=self.cancel_page_map,
+                toggle_steps=self.toggle_steps,
+                select_pdf=self.select_pdf,
+                generate_map=self.generate_page_map,
+                audit=self.audit_activities,
+                open_sheet=self.open_review_sheet,
+                open_workspace=self.open_workspace,
+            ),
         )
-        self._select_pdf_button.grid(row=0, column=0, sticky="w")
-        self._open_existing_button = ttk.Button(
-            actions,
-            text="Abrir livro iniciado",
-            style="Secondary.TButton",
-            command=self.open_existing_workspace,
-        )
-        self._open_existing_button.grid(row=0, column=1, sticky="w", padx=(12, 0))
 
-    def _build_map_actions(self, panel: ttk.Frame) -> None:
-        actions = ttk.Frame(panel, style="Surface.TFrame")
-        actions.grid(row=3, sticky="w", pady=(16, 0))
-        self._generate_map_button = _button(
-            actions, "Gerar mapa de páginas", self.generate_page_map
-        )
-        self._audit_button = _button(actions, "Auditar atividades", self.audit_activities)
-        self._cancel_button = _button(actions, "Cancelar", self.cancel_page_map, "Secondary")
-        self._review_sheet_button = _button(
-            actions, "Abrir planilha", self.open_review_sheet, "Secondary"
-        )
-        self._open_workspace_button = _button(
-            actions, "Abrir área de trabalho", self.open_workspace, "Secondary"
-        )
-        for column, button in enumerate(self._step_buttons()):
-            button.grid(row=0, column=column, sticky="w", padx=(0 if column == 0 else 12, 0))
-            button.grid_remove()
+    def open_book(
+        self, workspace_root: Path, message: str = "Livro reaberto. Continue de onde parou."
+    ) -> bool:
+        """Abre a área de um livro e diz se deu certo.
 
-    def _reopen_workspace(self, workspace_root: Path, message: str) -> None:
+        Exemplo: ``application.open_book(Path("trabalho/livro"))``.
+        """
+
         try:
             workspace = self._dependencies.loader.load(workspace_root)
         except EXPECTED_ERRORS as error:
             self._show_error("Não foi possível abrir a área de trabalho.", error)
-            return
+            return False
         self._show_workspace(workspace, message)
+        return True
+
+    def _show_recent_books(self) -> None:
+        self._recent_list.show(self._dependencies.recent_books.books())
 
     def _show_workspace(self, workspace: BookWorkspace, message: str) -> None:
         self._book_workspace = workspace
+        self.flow.forget()
+        self._dependencies.recent_books.add(workspace.root)
+        self._show_recent_books()
         self._progress.set(0.0)
-        for widget in (self._generate_map_button, self._open_workspace_button, self._progress_bar):
-            widget.grid()
-        for widget in (self._audit_button, self._review_sheet_button):
-            widget.grid_remove()
+        self._actions.show_book()
+        self._progress_bar.grid()
         if self._adaptation is not None:
             self._adaptation.hide()
         self._workspace.set(str(workspace.root))
@@ -357,7 +401,7 @@ class AdaptbookDesktopApplication:
             self._progress.set(100.0)
             return "A auditoria já existe; abra a planilha ou audite de novo."
         if page_map_path(workspace).is_file():
-            self._audit_button.grid()
+            self._actions.show_audit()
             self._mark_steps_completed(2)
             self._progress.set(100.0)
             return "O mapa de páginas já existe; gere de novo se quiser."
@@ -365,8 +409,7 @@ class AdaptbookDesktopApplication:
         return ""
 
     def _show_audit_buttons(self) -> None:
-        self._audit_button.grid()
-        self._review_sheet_button.grid()
+        self._actions.show_sheet()
         if self._adaptation is not None:
             self._adaptation.show()
 
@@ -381,21 +424,10 @@ class AdaptbookDesktopApplication:
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
-        state = ["disabled"] if busy else ["!disabled"]
-        for button in (
-            self._select_pdf_button,
-            self._open_existing_button,
-            self._generate_map_button,
-            self._audit_button,
-        ):
-            button.state(state)
-        self._cancel_button.state(["!disabled"])
+        self._actions.set_busy(busy)
+        self._recent_list.set_busy(busy)
         if self._adaptation is not None:
             self._adaptation.set_busy(busy)
-        if busy:
-            self._cancel_button.grid()
-        else:
-            self._cancel_button.grid_remove()
 
     def _report_page_mapping_progress(self, current_page: int, total_pages: int) -> None:
         self._progress.set(100.0 * current_page / total_pages if total_pages else 0.0)
@@ -410,7 +442,8 @@ class AdaptbookDesktopApplication:
         self._progress.set(100.0)
         self._status.set("Mapa de páginas criado. Próxima etapa: auditar as dependências do livro.")
         self._workspace.set(str(output_path))
-        self._audit_button.grid()
+        self._actions.show_audit()
+        self.flow.advance()
 
     def _report_audit_progress(self, current_page: int, total_pages: int) -> None:
         self._progress.set(100.0 * current_page / total_pages if total_pages else 0.0)
@@ -423,9 +456,12 @@ class AdaptbookDesktopApplication:
         self._status.set(f"Auditoria criada. {audit_summary(output_path)}")
         self._workspace.set(str(output_path))
         self._show_audit_buttons()
+        self.flow.advance()
 
     def _show_audit_failure(self, error: Exception) -> None:
         self._set_busy(False)
+        if self.flow.recover(error):
+            return
         self._progress.set(0.0)
         if isinstance(error, AuditCancelledError):
             self._step_message.set("Etapa 3 de 5: auditoria cancelada.")
@@ -434,17 +470,9 @@ class AdaptbookDesktopApplication:
         self._step_message.set("Etapa 3 de 5: auditoria não concluída.")
         self._show_error("Não foi possível auditar as atividades.", error)
 
-    def _step_buttons(self) -> tuple[ttk.Button, ...]:
-        return (
-            self._generate_map_button,
-            self._audit_button,
-            self._cancel_button,
-            self._review_sheet_button,
-            self._open_workspace_button,
-        )
-
     def _show_page_map_failure(self, error: Exception) -> None:
         self._set_busy(False)
+        self.flow.recover(error)
         self._progress.set(0.0)
         if isinstance(error, PageMapCancelledError):
             self._step_message.set("Etapa 2 de 5: mapa cancelado.")
@@ -461,9 +489,3 @@ class AdaptbookDesktopApplication:
             else f"Erro inesperado ({type(error).__name__}): {error}. Tente de novo."
         )
         self._dependencies.notifier.show_error("Adaptbook", message)
-
-
-def _button(
-    parent: ttk.Frame, text: str, command: Callable[[], None], kind: str = "Primary"
-) -> ttk.Button:
-    return ttk.Button(parent, text=text, style=f"{kind}.TButton", command=command)

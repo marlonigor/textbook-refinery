@@ -13,7 +13,31 @@ Pré-requisito: Python 3.13 no Windows.
 .\.venv\Scripts\adaptbook.exe gui
 ```
 
-Na janela, selecione o PDF do livro. O Adaptbook criará `trabalho/<nome-do-livro>/`, com `config.yaml`, `manifesto.json` e as pastas das próximas etapas.
+Clique em **Adaptar um livro** e escolha o PDF. O Adaptbook faz o mapa, a
+auditoria e as folhas adaptadas em sequência, e abre a prévia no fim. **Cancelar**
+para a qualquer momento e **Continuar livro** retoma do ponto em que parou, sem
+refazer o que está pronto. Os livros abertos ficam na lista **Seus livros**.
+
+As folhas são escritas pelo Claude Code instalado no seu computador, com a sua
+assinatura, sem chave de API. Instale o [Claude Code](https://code.claude.com/docs/en/setup).
+Se faltar o login, o Adaptbook abre o do próprio Claude Code no navegador e
+continua o livro depois que você entrar. O uso conta nos limites
+do plano. No limite, o Adaptbook guarda o que está pronto e tenta de novo a cada
+30 minutos com a janela aberta. Sem o Claude Code, ele deixa os pedidos em
+`04_adaptacao/pedidos` e importa sozinho as respostas que aparecerem em
+`04_adaptacao/respostas`.
+
+A sua parte é a revisão. Marque `aprovar` ou `refazer` na planilha de adaptações e,
+se quiser, decida as atividades em dúvida na planilha da auditoria. Salve, feche o
+Excel e clique em **Continuar livro**: as escolhas entram sozinhas. O idioma
+ensinado é detectado do livro enquanto você não editar o `config.yaml`. O nível
+começa em `A2`: ajuste `nivel` ali se o livro for outro.
+
+### Etapas avulsas
+
+**Etapas avulsas** mostra um botão por etapa, para refazer só uma delas.
+
+**Só selecionar PDF** prepara o livro sem rodar nada. O Adaptbook criará `trabalho/<nome-do-livro>/`, com `config.yaml`, `manifesto.json` e as pastas das próximas etapas.
 
 Antes de criar a pasta, o Adaptbook confere se o arquivo é mesmo um PDF, se abre sem senha e se tem páginas. O `manifesto.json` guarda o caminho do livro relativo à área e o SHA-256 do PDF. Você pode mover a pasta do livro junto com `trabalho/`. Se trocar o PDF por outro arquivo, as próximas etapas avisam e pedem uma nova área.
 
@@ -28,7 +52,7 @@ PDF não é enviado à internet. Consulte a [instalação oficial do Tesseract](
 
 Com o mapa pronto, escolha **Auditar atividades**. A janela mostra quantas
 atividades dependem de áudio, vídeo, link ou aplicativo, quantas precisam de
-revisão e quantas já funcionam só com o PDF. **Abrir planilha** abre
+revisão e quantas já funcionam só com o PDF. **Abrir planilha da auditoria** abre
 `03_auditoria/revisao.xlsx` no Excel para você conferir e decidir.
 
 Depois da auditoria aparece o bloco **Adaptações**. **Adaptar atividades** pede a
@@ -39,7 +63,7 @@ pronto fica salvo. **Abrir prévia** mostra as folhas adaptadas, **Abrir planilh
 de adaptações** abre a revisão, **Importar revisão** lê aprovar e refazer, e
 **Refazer marcadas** reenvia só as marcadas, com a sua observação.
 
-Para continuar um livro depois de fechar o programa, use **Abrir livro iniciado** e escolha a pasta `trabalho/<nome-do-livro>/`. Selecionar de novo o mesmo PDF também reabre a área existente.
+Para continuar um livro depois de fechar o programa, escolha o livro em **Seus livros** ou use **Abrir livro iniciado** com a pasta do PDF, a `trabalho` ou a do livro. O seletor do Windows só mostra pastas, por isso a pasta do livro parece vazia nele. Selecionar de novo o mesmo PDF também reabre a área existente.
 
 ## Também pela linha de comando
 
@@ -157,7 +181,7 @@ O comando verifica formatação, lint, tipos estritos, limites de código, teste
 
 ## Privacidade e custos
 
-A seleção do livro e as primeiras etapas rodam localmente. O PDF nunca sai do computador. Só o `adapt` chama o modelo: ele envia o texto da atividade e da página, mostra a estimativa antes, respeita o teto de custo e lê a chave do Gerenciador de Credenciais do Windows (`adaptbook chave gravar`), nunca de arquivo versionado. O registro `logs/modelo.jsonl` guarda custo e tokens, sem texto do livro.
+A seleção do livro e as primeiras etapas rodam localmente. O PDF nunca sai do computador. Só a etapa das folhas chama o modelo, pelo Claude Code com a sua assinatura ou pelo `adapt` com chave de API. O Claude Code recebe só o texto das atividades e das páginas delas, sem ferramentas e sem acesso aos seus arquivos. O `adapt` envia o texto da atividade e da página, mostra a estimativa antes, respeita o teto de custo e lê a chave do Gerenciador de Credenciais do Windows (`adaptbook chave gravar`), nunca de arquivo versionado. O registro `logs/modelo.jsonl` guarda custo e tokens, sem texto do livro.
 
 ## Solução de problemas
 

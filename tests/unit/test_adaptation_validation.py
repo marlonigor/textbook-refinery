@@ -157,6 +157,17 @@ def test_warns_about_figure_but_not_icon() -> None:
     assert (icon, outside) == (None, None)
 
 
+def test_speaker_letters_are_not_portuguese() -> None:
+    """Diálogo curto com "A:" e "E:" em espanhol não é português."""
+
+    dialogue = (
+        "A: ¡Hola! ¿Cómo estás? E: Muy bien, gracias. ¿Y tú? A: Bien. ¿Dónde vives? "
+        "E: Vivo en Madrid. A: ¿Tienes hermanos? E: Tengo dos hermanas. A: ¡Qué bien!"
+    )
+
+    assert language_mismatch(dialogue, "es") is None
+
+
 def test_language_guess_needs_enough_text() -> None:
     """Texto curto ou de idioma fora da lista não gera palpite nem reprovação."""
 
